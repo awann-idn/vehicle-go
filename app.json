@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "Vehigo",
+    "slug": "vehigo",
+    "version": "1.0.0",
+    "scheme": "vehigo",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.vehigo.app"
+    },
+    "android": {
+      "package": "com.vehigo.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Vehigo memerlukan akses galeri untuk mengunggah foto kendaraan dan dokumen verifikasi.",
+          "cameraPermission": "Vehigo memerlukan akses kamera untuk mengambil foto kendaraan dan dokumen.",
+          "microphonePermission": "Vehigo tidak merekam audio."
+        }
+      ],
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Vehigo menggunakan lokasi untuk memantau kendaraan dalam batas wilayah Kota Palembang selama masa sewa aktif.",
+          "locationWhenInUsePermission": "Vehigo menggunakan lokasi untuk menampilkan mitra terdekat dan memantau area sewa di Palembang.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
+    ]
+  }
+}
