@@ -20,11 +20,12 @@ import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useAuth } from '../../features/auth/useAuth';
 import { useChatMessages, useChatThread, useSendMessage } from '../../hooks/useChat';
+import { sendEmergencyRingBroadcast } from '../../api/emergency';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OwnerChatDetail'>;
 
 export default function OwnerChatDetailScreen({ navigation, route }: Props) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { data } = useChatMessages(route.params.id, user?.id);
   const { data: thread } = useChatThread(route.params.id, user?.id);
   const sendMessage = useSendMessage();
@@ -32,6 +33,26 @@ export default function OwnerChatDetailScreen({ navigation, route }: Props) {
   const hasEmergency = messages.some((m) => m.kind === 'emergency');
   const [draft, setDraft] = useState('');
   const scrollViewRef = useRef<any>(null);
+
+  const ringRenterInApp = () => {
+    if (!user || !thread?.counterpartId) {
+      Alert.alert('Tidak tersedia', 'Data penyewa belum termuat.');
+      return;
+    }
+    void sendEmergencyRingBroadcast({
+      chatId: route.params.id,
+      senderId: user.id,
+      senderName: profile?.full_name?.trim() || 'Mitra Vehigo',
+      targetUserId: thread.counterpartId,
+    });
+    sendMessage.mutate({
+      chatId: route.params.id,
+      senderId: user.id,
+      body: '🚨 [DARURAT] Mitra membunyikan dering darurat melalui aplikasi.',
+      kind: 'emergency',
+    });
+    Alert.alert('Dering Dikirim', 'Dering darurat berbunyi di aplikasi penyewa.');
+  };
 
   const send = async () => {
     const text = draft.trim();
@@ -59,7 +80,16 @@ export default function OwnerChatDetailScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader title={thread?.name ?? 'Chat Pelanggan'} onBack={() => navigation.goBack()} />
+      <AppHeader
+        title={thread?.name ?? 'Chat Pelanggan'}
+        onBack={() => navigation.goBack()}
+        right={
+          <Pressable style={styles.ringBtn} onPress={ringRenterInApp}>
+            <AlertTriangle size={14} color={colors.danger} />
+            <Text style={styles.ringBtnText}>Dering</Text>
+          </Pressable>
+        }
+      />
 
       {hasEmergency ? (
         <View style={styles.emergencyBanner}>
@@ -150,6 +180,20 @@ const styles = StyleSheet.create({
     color: colors.text.white,
     fontFamily: 'Manrope_800ExtraBold',
     letterSpacing: 0.5,
+  },
+  ringBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(180, 35, 24, 0.1)',
+  },
+  ringBtnText: {
+    ...typography.caption,
+    fontFamily: 'Manrope_800ExtraBold',
+    color: colors.danger,
   },
   bubble: {
     maxWidth: '82%',

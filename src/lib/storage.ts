@@ -132,3 +132,12 @@ export async function uploadDocument(
     signedUrl: signedData?.signedUrl,
   };
 }
+
+export async function encodeImageBase64(uri: string): Promise<string> {
+  const manipResult = await ImageManipulator.manipulateAsync(
+    uri,
+    [{ resize: { width: 640 } }],
+    { compress: 0.55, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+  );
+  return manipResult.base64 ?? '';
+}

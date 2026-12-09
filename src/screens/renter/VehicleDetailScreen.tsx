@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ChevronLeft, ChevronRight, RotateCw, Settings2, ShieldCheck, Star, Users, X } from 'lucide-react-native';
+import { RotateCw, Settings2, ShieldCheck, Star, Users } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { Card } from '../../components/Card';
+import { sort360Photos, Vehicle360Viewer } from '../../components/Vehicle360Viewer';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
@@ -23,13 +24,8 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [viewer360Open, setViewer360Open] = useState(false);
 
-  const validPhotos = photos.filter((p) => !!p.url);
+  const validPhotos = useMemo(() => sort360Photos(photos), [photos]);
   const currentPhoto = validPhotos[activePhotoIndex] ?? validPhotos[0];
-
-  const stepAngle = (delta: number) => {
-    if (validPhotos.length === 0) return;
-    setActivePhotoIndex((prev) => (prev + delta + validPhotos.length) % validPhotos.length);
-  };
 
   if (isLoading || !vehicle) {
     return (
@@ -54,24 +50,28 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
           <ShieldCheck size={14} color={colors.text.white} />
           <Text style={styles.heroBadgeText}>Available</Text>
         </View>
-        <Pressable
-          style={{
-            position: 'absolute',
-            bottom: 12,
-            right: 12,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            backgroundColor: 'rgba(26, 33, 56, 0.9)',
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            borderRadius: 999,
-          }}
-          onPress={() => setViewer360Open(true)}
-        >
-          <RotateCw size={13} color={colors.text.white} />
-          <Text style={styles.heroBadgeText}>360° VIEW</Text>
-        </Pressable>
+        {validPhotos.length > 0 ? (
+          <Pressable
+            style={{
+              position: 'absolute',
+              bottom: 12,
+              right: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              backgroundColor: 'rgba(26, 33, 56, 0.9)',
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              borderRadius: 999,
+            }}
+            onPress={() => setViewer360Open(true)}
+          >
+            <RotateCw size={13} color={colors.text.white} />
+            <Text style={styles.heroBadgeText}>
+              {validPhotos.length >= 5 ? '360° VIEW' : `LIHAT GALERI (${validPhotos.length})`}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {validPhotos.length > 0 ? (
@@ -99,36 +99,12 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
         </ScrollView>
       ) : null}
 
-      <Modal visible={viewer360Open} animationType="fade" transparent>
-        <View style={{ flex: 1, backgroundColor: 'rgba(15, 20, 35, 0.95)', justifyContent: 'center', padding: 20 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700' }}>
-              360° View • {currentPhoto?.angle || 'Semua Sudut'} ({validPhotos.length ? activePhotoIndex + 1 : 0}/{validPhotos.length})
-            </Text>
-            <Pressable onPress={() => setViewer360Open(false)} style={{ padding: 8, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 20 }}>
-              <X size={20} color="#FFFFFF" />
-            </Pressable>
-          </View>
-          <View style={{ height: 300, borderRadius: 20, overflow: 'hidden', backgroundColor: '#1A2138', justifyContent: 'center', alignItems: 'center' }}>
-            {currentPhoto?.url ? (
-              <Image source={{ uri: currentPhoto.url }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
-            ) : (
-              <Text style={{ color: '#9397A6' }}>Belum ada foto 360° untuk kendaraan ini.</Text>
-            )}
-          </View>
-          {validPhotos.length > 1 ? (
-            <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 20, marginTop: 20 }}>
-              <Pressable onPress={() => stepAngle(-1)} style={{ padding: 12, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 999 }}>
-                <ChevronLeft size={22} color="#FFFFFF" />
-              </Pressable>
-              <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Putar Sudut</Text>
-              <Pressable onPress={() => stepAngle(1)} style={{ padding: 12, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 999 }}>
-                <ChevronRight size={22} color="#FFFFFF" />
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
-      </Modal>
+      <Vehicle360Viewer
+        visible={viewer360Open}
+        photos={validPhotos}
+        initialIndex={activePhotoIndex}
+        onClose={() => setViewer360Open(false)}
+      />
 
       <View style={styles.titleRow}>
         <View style={styles.titleText}>

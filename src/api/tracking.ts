@@ -59,11 +59,15 @@ export async function upsertTripLocation(payload: {
 
   if (error) throw new Error(error.message);
 
-  if (
+  const transitioned =
     payload.previousInside !== undefined &&
     payload.previousInside !== null &&
-    payload.previousInside !== zone.inside
-  ) {
+    payload.previousInside !== zone.inside;
+  const initialOutside =
+    (payload.previousInside === undefined || payload.previousInside === null) &&
+    !zone.inside;
+
+  if (transitioned || initialOutside) {
     await supabase.from('geofence_events').insert({
       order_id: payload.orderId,
       event_type: zone.inside ? 'enter_zone' : 'exit_zone',

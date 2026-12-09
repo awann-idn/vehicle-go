@@ -12,7 +12,7 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useAuth } from '../../features/auth/useAuth';
-import { captureAndCompressImage, uploadDocument } from '../../lib/storage';
+import { captureAndCompressImage, encodeImageBase64, uploadDocument } from '../../lib/storage';
 import { analyzeInspection, InspectionFinding, saveInspection } from '../../api/inspections';
 import { queryClient } from '../../lib/queryClient';
 import { formatRupiah } from '../../lib/formatters';
@@ -57,10 +57,20 @@ export default function InspectionScreen({ navigation, route }: Props) {
       }
       setUploading(true);
       try {
+        const entries = Object.entries(photos);
+        const encoded = await Promise.all(
+          entries.map(async ([angle, uri]) => ({
+            angle,
+            base64: await encodeImageBase64(uri).catch(() => ''),
+          }))
+        );
+        const images = encoded.filter((item) => item.base64.length > 0);
+
         const result = await analyzeInspection({
           orderId: route.params.id,
           photos: Object.values(photos),
           angles: Object.keys(photos),
+          images,
         });
         setAiFindings(result.findings);
         setDamageFee(result.damageFee);

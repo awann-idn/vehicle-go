@@ -7,7 +7,7 @@ import { getPalembangZoneStatus, PALEMBANG_GEOFENCE_REGION } from './geofence';
 
 export const TRIP_LOCATION_TASK = 'vehigo-trip-location-task';
 export const TRIP_GEOFENCE_TASK = 'vehigo-trip-geofence-task';
-const ACTIVE_TRIP_STORAGE_KEY = 'vehigo_active_trip_meta';
+const ACTIVE_TRIPS_STORAGE_KEY = 'vehigo_active_trips_meta';
 
 export type ActiveTripMeta = {
   orderId: string;
@@ -19,23 +19,25 @@ export type ActiveTripMeta = {
 
 let foregroundSubscription: Location.LocationSubscription | null = null;
 
-async function readActiveTripMeta(): Promise<ActiveTripMeta | null> {
-  if (Platform.OS === 'web') return null;
+async function readActiveTripsMeta(): Promise<ActiveTripMeta[]> {
+  if (Platform.OS === 'web') return [];
   try {
-    const raw = await SecureStore.getItemAsync(ACTIVE_TRIP_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as ActiveTripMeta) : null;
+    const raw = await SecureStore.getItemAsync(ACTIVE_TRIPS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ActiveTripMeta[]) : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-async function writeActiveTripMeta(meta: ActiveTripMeta | null): Promise<void> {
+async function writeActiveTripsMeta(metas: ActiveTripMeta[]): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
-    if (!meta) {
-      await SecureStore.deleteItemAsync(ACTIVE_TRIP_STORAGE_KEY);
+    if (metas.length === 0) {
+      await SecureStore.deleteItemAsync(ACTIVE_TRIPS_STORAGE_KEY);
     } else {
-      await SecureStore.setItemAsync(ACTIVE_TRIP_STORAGE_KEY, JSON.stringify(meta));
+      await SecureStore.setItemAsync(ACTIVE_TRIPS_STORAGE_KEY, JSON.stringify(metas));
     }
   } catch {
     // Abaikan error penyimpanan sementara.
@@ -44,29 +46,39 @@ async function writeActiveTripMeta(meta: ActiveTripMeta | null): Promise<void> {
 
 async function pushCoordinate(
   coords: { latitude: number; longitude: number; heading?: number | null; speed?: number | null },
-  metaOverride?: ActiveTripMeta
+  metasOverride?: ActiveTripMeta[]
 ): Promise<void> {
-  const meta = metaOverride ?? (await readActiveTripMeta());
-  if (!meta) return;
+  const metas = metasOverride ?? (await readActiveTripsMeta());
+  if (metas.length === 0) return;
 
-  try {
-    const result = await upsertTripLocation({
-      orderId: meta.orderId,
-      vehicleId: meta.vehicleId,
-      renterId: meta.renterId,
-      mitraId: meta.mitraId,
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-      heading: coords.heading ?? null,
-      speed: coords.speed ?? null,
-      previousInside: meta.lastInside ?? null,
-    });
+  let changed = false;
+  const updatedMetas = await Promise.all(
+    metas.map(async (meta) => {
+      try {
+        const result = await upsertTripLocation({
+          orderId: meta.orderId,
+          vehicleId: meta.vehicleId,
+          renterId: meta.renterId,
+          mitraId: meta.mitraId,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          heading: coords.heading ?? null,
+          speed: coords.speed ?? null,
+          previousInside: meta.lastInside ?? null,
+        });
+        if (meta.lastInside !== result.isInsideGeofence) {
+          changed = true;
+          return { ...meta, lastInside: result.isInsideGeofence };
+        }
+      } catch {
+        // Jaringan atau RLS menolak update; coba lagi pada tick berikutnya.
+      }
+      return meta;
+    })
+  );
 
-    if (meta.lastInside !== result.isInsideGeofence) {
-      await writeActiveTripMeta({ ...meta, lastInside: result.isInsideGeofence });
-    }
-  } catch {
-    // Jaringan atau RLS menolak update; coba lagi pada tick berikutnya.
+  if (changed) {
+    await writeActiveTripsMeta(updatedMetas);
   }
 }
 
@@ -84,18 +96,18 @@ if (Platform.OS !== 'web') {
   if (!TaskManager.isTaskDefined(TRIP_GEOFENCE_TASK)) {
     TaskManager.defineTask(TRIP_GEOFENCE_TASK, async ({ data, error }) => {
       if (error || !data) return;
-      const payload = data as {
-        eventType?: Location.GeofencingEventType;
-        region?: Location.LocationRegion;
-      };
-      if (!payload.region) return;
-      const meta = await readActiveTripMeta();
-      if (!meta) return;
-      const status = getPalembangZoneStatus(
-        payload.region.latitude,
-        payload.region.longitude
-      );
-      await writeActiveTripMeta({ ...meta, lastInside: status.inside });
+      const payload = data as { eventType?: Location.GeofencingEventType };
+      if (!payload.eventType) return;
+      try {
+        const current =
+          (await Location.getLastKnownPositionAsync()) ??
+          (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+        if (current) {
+          await pushCoordinate(current.coords);
+        }
+      } catch {
+        // Abaikan jika lokasi tidak tersedia saat transisi background.
+      }
     });
   }
 }
@@ -111,8 +123,20 @@ export async function pingCurrentTripLocation(meta: ActiveTripMeta): Promise<{
   const pos = await Location.getCurrentPositionAsync({
     accuracy: Location.Accuracy.Balanced,
   });
-  await writeActiveTripMeta(meta);
-  await pushCoordinate(pos.coords, meta);
+
+  const existing = await readActiveTripsMeta();
+  const existingItem = existing.find((item) => item.orderId === meta.orderId);
+  const mergedMeta: ActiveTripMeta = {
+    ...meta,
+    lastInside: existingItem?.lastInside ?? meta.lastInside ?? null,
+  };
+  const nextList = existing.some((item) => item.orderId === meta.orderId)
+    ? existing.map((item) => (item.orderId === meta.orderId ? mergedMeta : item))
+    : [...existing, mergedMeta];
+
+  await writeActiveTripsMeta(nextList);
+  await pushCoordinate(pos.coords, nextList);
+
   const zone = getPalembangZoneStatus(pos.coords.latitude, pos.coords.longitude);
   return {
     latitude: pos.coords.latitude,
@@ -121,10 +145,25 @@ export async function pingCurrentTripLocation(meta: ActiveTripMeta): Promise<{
   };
 }
 
-export async function startActiveTripTracking(meta: ActiveTripMeta): Promise<void> {
+export async function startActiveTripTracking(
+  metasOrSingle: ActiveTripMeta | ActiveTripMeta[]
+): Promise<void> {
   if (Platform.OS === 'web') return;
 
-  await writeActiveTripMeta(meta);
+  const incoming = Array.isArray(metasOrSingle) ? metasOrSingle : [metasOrSingle];
+  if (incoming.length === 0) {
+    await stopActiveTripTracking();
+    return;
+  }
+
+  const prevList = await readActiveTripsMeta();
+  const prevMap = new Map(prevList.map((item) => [item.orderId, item.lastInside ?? null]));
+  const mergedList = incoming.map((item) => ({
+    ...item,
+    lastInside: prevMap.get(item.orderId) ?? item.lastInside ?? null,
+  }));
+
+  await writeActiveTripsMeta(mergedList);
 
   const fg = await Location.requestForegroundPermissionsAsync();
   if (fg.status !== 'granted') return;
@@ -133,7 +172,7 @@ export async function startActiveTripTracking(meta: ActiveTripMeta): Promise<voi
     const initial = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
-    await pushCoordinate(initial.coords, meta);
+    await pushCoordinate(initial.coords, mergedList);
   } catch {
     // Lanjutkan ke watcher jika GPS awal belum siap.
   }
@@ -186,7 +225,7 @@ export async function stopActiveTripTracking(): Promise<void> {
     foregroundSubscription.remove();
     foregroundSubscription = null;
   }
-  await writeActiveTripMeta(null);
+  await writeActiveTripsMeta([]);
 
   if (Platform.OS === 'web') return;
   try {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import * as Location from 'expo-location';
 import { LocateFixed, MapPin, X } from 'lucide-react-native';
 import { RootStackParamList } from '../../../navigation/types';
 import { TextField } from '../../../components/TextField';
@@ -9,6 +10,7 @@ import { spacing } from '../../../theme/spacing';
 import { typography } from '../../../theme/typography';
 import { RegistrationLayout } from './RegistrationLayout';
 import { useRegistrationStore } from '../../../features/owner/registrationStore';
+import { getPalembangZoneStatus } from '../../../lib/geofence';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OwnerReg3'>;
 
@@ -16,10 +18,40 @@ type Props = NativeStackScreenProps<RootStackParamList, 'OwnerReg3'>;
 
 export default function OwnerReg3Screen({ navigation }: Props) {
   const address = useRegistrationStore((state) => state.address);
+  const latitude = useRegistrationStore((state) => state.latitude);
+  const longitude = useRegistrationStore((state) => state.longitude);
   const operatingHours = useRegistrationStore((state) => state.operatingHours);
   const terms = useRegistrationStore((state) => state.terms);
   const updateRegistration = useRegistrationStore((state) => state.update);
   const [termsVisible, setTermsVisible] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  const handleUseCurrentLocation = async () => {
+    setLocating(true);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') {
+        Alert.alert('Izin lokasi ditolak', 'Aktifkan izin lokasi agar titik showroom dapat tampil di peta penyewa.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      updateRegistration({
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+      });
+    } catch (error) {
+      Alert.alert('Gagal mengambil lokasi', error instanceof Error ? error.message : 'Coba lagi.');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const zoneInfo =
+    latitude !== null && longitude !== null
+      ? getPalembangZoneStatus(latitude, longitude)
+      : null;
 
   return (
     <RegistrationLayout
@@ -47,10 +79,24 @@ export default function OwnerReg3Screen({ navigation }: Props) {
       <Text style={styles.label}>TITIK KOORDINAT (MAP VIEW)</Text>
       <View style={styles.map}>
         <MapPin size={40} color={colors.primary} />
-        <Text style={styles.mapText}>Palembang, Sumatera Selatan</Text>
-        <Pressable style={styles.locateButton}>
-          <LocateFixed size={14} color={colors.primary} />
-          <Text style={styles.locateText}>GUNAKAN LOKASI SAAT INI</Text>
+        <Text style={styles.mapText}>
+          {latitude !== null && longitude !== null
+            ? `${latitude.toFixed(5)}, ${longitude.toFixed(5)} (${zoneInfo?.label ?? 'Palembang'})`
+            : 'Palembang, Sumatera Selatan (Belum ditandai)'}
+        </Text>
+        <Pressable
+          style={styles.locateButton}
+          onPress={handleUseCurrentLocation}
+          disabled={locating}
+        >
+          {locating ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <LocateFixed size={14} color={colors.primary} />
+          )}
+          <Text style={styles.locateText}>
+            {locating ? 'MENGAMBIL KOORDINAT...' : 'GUNAKAN LOKASI SAAT INI'}
+          </Text>
         </Pressable>
       </View>
 

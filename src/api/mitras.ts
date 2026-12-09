@@ -95,6 +95,8 @@ export interface SaveMitraRegistrationPayload {
   businessName: string;
   businessDescription?: string;
   address: string;
+  latitude?: number | null;
+  longitude?: number | null;
   phone: string;
   payoutMethod: 'bank' | 'ewallet';
   accountNumber: string;
@@ -125,6 +127,8 @@ export async function saveMitraRegistration(payload: SaveMitraRegistrationPayloa
       owner_identity_number: payload.identityNumber?.trim() || null,
       business_description: payload.businessDescription?.trim() || null,
       address: payload.address.trim() || null,
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
     },
     { onConflict: 'user_id' }
   );

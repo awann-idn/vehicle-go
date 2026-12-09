@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Camera } from 'lucide-react-native';
+import { Camera, CheckCircle2 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
@@ -11,18 +11,20 @@ import { SegmentedTabs } from '../../components/SegmentedTabs';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
-import { useCreateVehicle, useUpdateVehicle, useVehicle } from '../../hooks/useVehicles';
+import { useCreateVehicle, useUpdateVehicle, useVehicle, useVehiclePhotos } from '../../hooks/useVehicles';
 import { saveVehiclePhoto } from '../../api/vehicles';
 import { useAuth } from '../../features/auth/useAuth';
 import { pickAndCompressImage, uploadDocument } from '../../lib/storage';
+import { queryClient } from '../../lib/queryClient';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OwnerAddVehicle'>;
 
-const angles = ['Sisi depan', 'Sisi belakang', 'Interior', 'Sisi kanan', 'Sisi kiri'];
+const angles = ['Sisi depan', 'Sisi kanan', 'Sisi belakang', 'Sisi kiri', 'Interior'];
 
 type VehicleFormProps = {
   userId: string;
   vehicleId?: string;
+  existingPhotos?: Record<string, string>;
   initial: {
     name: string;
     plate: string;
@@ -34,7 +36,7 @@ type VehicleFormProps = {
   onSaved: () => void;
 };
 
-function VehicleForm({ userId, vehicleId, initial, onSaved }: VehicleFormProps) {
+function VehicleForm({ userId, vehicleId, existingPhotos = {}, initial, onSaved }: VehicleFormProps) {
   const createVehicleMutation = useCreateVehicle();
   const updateVehicleMutation = useUpdateVehicle();
   const isEdit = !!vehicleId;
@@ -47,6 +49,8 @@ function VehicleForm({ userId, vehicleId, initial, onSaved }: VehicleFormProps) 
   const [vehicleType, setVehicleType] = useState<'Mobil' | 'Motor'>(initial.vehicleType);
   const [loading, setLoading] = useState(false);
   const [photos, setPhotos] = useState<Record<string, string>>({});
+
+  const filledCount = angles.filter((a) => !!(photos[a] || existingPhotos[a])).length;
 
   const handlePickPhoto = async (angle: string) => {
     try {
@@ -91,11 +95,20 @@ function VehicleForm({ userId, vehicleId, initial, onSaved }: VehicleFormProps) 
         : await createVehicleMutation.mutateAsync({ mitra_id: userId, ...payload });
 
       const savedId = vehicleId ?? savedVehicle?.id;
-      if (savedId) {
-        for (const [angle, uri] of Object.entries(photos)) {
-          const upload = await uploadDocument(userId, 'vehicle', uri);
-          await saveVehiclePhoto({ vehicleId: savedId, ownerId: userId, angle, storagePath: upload.path });
-        }
+      if (savedId && Object.keys(photos).length > 0) {
+        await Promise.all(
+          Object.entries(photos).map(async ([angle, uri]) => {
+            const upload = await uploadDocument(userId, 'vehicle', uri);
+            await saveVehiclePhoto({
+              vehicleId: savedId,
+              ownerId: userId,
+              angle,
+              storagePath: upload.path,
+            });
+          })
+        );
+        await queryClient.invalidateQueries({ queryKey: ['vehicle-photos', savedId] });
+        await queryClient.invalidateQueries({ queryKey: ['vehicles'] });
       }
 
       onSaved();
@@ -153,18 +166,38 @@ function VehicleForm({ userId, vehicleId, initial, onSaved }: VehicleFormProps) 
         <Text style={styles.label}>TRANSMISI</Text>
         <SegmentedTabs options={['Matic', 'Manual']} value={transmission} onChange={setTransmission} />
 
-        <Text style={styles.label}>FOTO 360°</Text>
+        <View style={styles.photoHeaderRow}>
+          <Text style={styles.label}>FOTO 360°</Text>
+          <Text style={styles.photoCounter}>{filledCount}/5 sudut terisi</Text>
+        </View>
         <View style={styles.angles}>
-          {angles.map((angle) => (
-            <Pressable
-              key={angle}
-              style={styles.angle}
-              onPress={() => handlePickPhoto(angle)}
-            >
-              <Camera size={20} color={colors.primary} />
-              <Text style={styles.angleText}>{angle}</Text>
-            </Pressable>
-          ))}
+          {angles.map((angle) => {
+            const previewUri = photos[angle] || existingPhotos[angle];
+            return (
+              <Pressable
+                key={angle}
+                style={[styles.angle, previewUri && styles.angleFilled]}
+                onPress={() => handlePickPhoto(angle)}
+              >
+                {previewUri ? (
+                  <>
+                    <Image source={{ uri: previewUri }} style={styles.angleThumb} resizeMode="cover" />
+                    <View style={styles.angleDoneBadge}>
+                      <CheckCircle2 size={12} color={colors.text.white} />
+                    </View>
+                    <View style={styles.angleLabelBar}>
+                      <Text style={styles.angleLabelBarText} numberOfLines={1}>{angle}</Text>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <Camera size={20} color={colors.primary} />
+                    <Text style={styles.angleText} numberOfLines={1}>{angle}</Text>
+                  </>
+                )}
+              </Pressable>
+            );
+          })}
         </View>
 
         <PrimaryButton
@@ -181,6 +214,11 @@ export default function OwnerAddVehicleScreen({ navigation, route }: Props) {
   const { user } = useAuth();
   const vehicleId = route.params?.id;
   const { data: existingVehicle } = useVehicle(vehicleId ?? '');
+  const { data: remotePhotos = [] } = useVehiclePhotos(vehicleId ?? '');
+  const existingPhotosMap: Record<string, string> = {};
+  remotePhotos.forEach((p) => {
+    if (p.url) existingPhotosMap[p.angle] = p.url;
+  });
 
   return (
     <Screen scroll>
@@ -196,6 +234,7 @@ export default function OwnerAddVehicleScreen({ navigation, route }: Props) {
           key={existingVehicle?.id ?? 'new'}
           userId={user.id}
           vehicleId={vehicleId}
+          existingPhotos={existingPhotosMap}
           initial={
             existingVehicle
               ? {
@@ -258,5 +297,53 @@ const styles = StyleSheet.create({
     ...typography.caption,
     fontWeight: '600',
     color: colors.text.secondary,
+  },
+  photoHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  photoCounter: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  angleFilled: {
+    borderStyle: 'solid',
+    borderColor: colors.primary,
+    overflow: 'hidden',
+    padding: 0,
+    position: 'relative',
+  },
+  angleThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  angleDoneBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  angleLabelBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(26, 33, 56, 0.75)',
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+  },
+  angleLabelBarText: {
+    ...typography.caption,
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.text.white,
   },
 });

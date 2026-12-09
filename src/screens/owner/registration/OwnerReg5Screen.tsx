@@ -45,6 +45,8 @@ export default function OwnerReg5Screen({ navigation }: Props) {
         businessName: registration.businessName,
         businessDescription: registration.businessDescription,
         address: registration.address,
+        latitude: registration.latitude,
+        longitude: registration.longitude,
         phone: registration.phone,
         payoutMethod: method,
         accountNumber: account,

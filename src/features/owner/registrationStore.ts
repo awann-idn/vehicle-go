@@ -12,6 +12,8 @@ export interface RegistrationData {
   nib: string;
   npwp: string;
   address: string;
+  latitude: number | null;
+  longitude: number | null;
   phone: string;
   email: string;
   payoutMethod: PayoutMethod;
@@ -29,6 +31,8 @@ const initial: RegistrationData = {
   nib: '',
   npwp: '',
   address: '',
+  latitude: null,
+  longitude: null,
   phone: '',
   email: '',
   payoutMethod: 'bank',

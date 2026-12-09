@@ -6,10 +6,16 @@ export interface InspectionFinding {
   ok: boolean;
 }
 
+export interface InspectionImagePayload {
+  angle: string;
+  base64: string;
+}
+
 export async function analyzeInspection(payload: {
   orderId: string;
   photos: string[];
   angles: string[];
+  images?: InspectionImagePayload[];
 }): Promise<{ findings: InspectionFinding[]; damageFee: number; aiAvailable: boolean }> {
   try {
     const { data, error } = await supabase.functions.invoke('analyze-inspection', {

@@ -1,34 +1,45 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useAuth } from '../features/auth/useAuth';
 import { useOrders } from '../hooks/useOrders';
-import { startActiveTripTracking, stopActiveTripTracking } from '../lib/locationTracker';
+import {
+  ActiveTripMeta,
+  startActiveTripTracking,
+  stopActiveTripTracking,
+} from '../lib/locationTracker';
 
 export function ActiveTripTracker() {
   const { user, profile } = useAuth();
   const isRenter = profile?.role === 'penyewa';
   const { data: orders = [] } = useOrders('renter', isRenter ? user?.id : undefined);
 
-  const activeOrder = orders.find((o) => o.status === 'Berlangsung');
+  const activeKey = useMemo(
+    () =>
+      orders
+        .filter((o) => o.status === 'Berlangsung' && !!o.vehicleId && !!o.mitraId)
+        .map((o) => `${o.id}:${o.vehicleId}:${o.mitraId}`)
+        .sort()
+        .join('|'),
+    [orders]
+  );
 
   useEffect(() => {
-    if (!isRenter || !user?.id || !activeOrder?.vehicleId || !activeOrder?.mitraId) {
+    if (!isRenter || !user?.id || !activeKey) {
       void stopActiveTripTracking();
       return;
     }
 
-    void startActiveTripTracking({
-      orderId: activeOrder.id,
-      vehicleId: activeOrder.vehicleId,
-      renterId: user.id,
-      mitraId: activeOrder.mitraId,
+    const metas: ActiveTripMeta[] = activeKey.split('|').map((entry) => {
+      const [orderId, vehicleId, mitraId] = entry.split(':');
+      return {
+        orderId,
+        vehicleId,
+        renterId: user.id,
+        mitraId,
+      };
     });
-  }, [
-    activeOrder?.id,
-    activeOrder?.mitraId,
-    activeOrder?.vehicleId,
-    isRenter,
-    user?.id,
-  ]);
+
+    void startActiveTripTracking(metas);
+  }, [activeKey, isRenter, user?.id]);
 
   return null;
 }

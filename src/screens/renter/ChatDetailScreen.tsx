@@ -25,6 +25,8 @@ import { useAuth } from '../../features/auth/useAuth';
 import { useChatMessages, useChatThread, useSendMessage } from '../../hooks/useChat';
 import { pickAndCompressImage, uploadDocument } from '../../lib/storage';
 import { useOrder } from '../../hooks/useOrders';
+import { sendEmergencyRingBroadcast, stopEmergencyRingBroadcast } from '../../api/emergency';
+import { setupWebAudioUnlock } from '../../lib/emergencyAlarm';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ChatDetail'>;
 
@@ -73,32 +75,57 @@ export default function ChatDetailScreen({ navigation, route }: Props) {
     }
   }, [thread?.phone, user, sendMessage, route.params.id]);
 
+  useEffect(() => {
+    setupWebAudioUnlock();
+  }, []);
+
   const startRing = useCallback(() => {
     setRingElapsed(0);
     setRingOpen(true);
-  }, []);
+    setEmergency(true);
+
+    if (user && thread?.counterpartId) {
+      void sendEmergencyRingBroadcast({
+        chatId: route.params.id,
+        senderId: user.id,
+        senderName: profile?.full_name?.trim() || 'Penyewa Vehigo',
+        targetUserId: thread.counterpartId,
+        orderCode: order?.code,
+      });
+    }
+
+    if (user) {
+      sendMessage.mutate({
+        chatId: route.params.id,
+        senderId: user.id,
+        body: '[DARURAT] Penyewa membunyikan dering darurat ke Mitra melalui aplikasi.',
+        kind: 'emergency',
+      });
+    }
+  }, [order, profile, route.params.id, sendMessage, thread, user]);
 
   const stopRing = useCallback(() => {
     setRingOpen(false);
     setRingElapsed(0);
-  }, []);
+    if (thread?.counterpartId) {
+      void stopEmergencyRingBroadcast(thread.counterpartId, route.params.id);
+    }
+  }, [route.params.id, thread]);
 
   useEffect(() => {
     if (!ringOpen) return;
     const tick = setInterval(() => {
-      setRingElapsed((value) => Math.min(5, Math.round((value + 0.1) * 100) / 100));
+      setRingElapsed((value) => Math.min(15, Math.round((value + 0.1) * 100) / 100));
     }, 100);
     const finish = setTimeout(() => {
       setRingOpen(false);
       setRingElapsed(0);
-      setEmergency(true);
-      void handleEmergencyCall();
-    }, 5000);
+    }, 15000);
     return () => {
       clearInterval(tick);
       clearTimeout(finish);
     };
-  }, [ringOpen, handleEmergencyCall]);
+  }, [ringOpen]);
 
   const panResponder = useMemo(
     () =>
@@ -297,14 +324,25 @@ export default function ChatDetailScreen({ navigation, route }: Props) {
             <View style={styles.ringPulse}>
               <AlertTriangle size={36} color={colors.text.white} />
             </View>
-            <Text style={styles.ringTitle}>DERING DARURAT</Text>
-            <Text style={styles.ringTimer}>{ringElapsed.toFixed(2)} / 5.00</Text>
+            <Text style={styles.ringTitle}>DERING DARURAT IN-APP</Text>
+            <Text style={styles.ringTimer}>{ringElapsed.toFixed(2)} / 15.00</Text>
             <Text style={styles.ringHint}>
-              Panggilan darurat ke mitra dimulai otomatis setelah hitungan selesai.
+              Sinyal dering darurat sedang berbunyi di aplikasi Mitra secara real-time.
             </Text>
             <Pressable style={styles.ringStop} onPress={stopRing}>
               <Text style={styles.ringStopText}>HENTIKAN DERING</Text>
             </Pressable>
+            {thread?.phone ? (
+              <Pressable
+                style={styles.ringDialFallback}
+                onPress={() => {
+                  stopRing();
+                  void handleEmergencyCall();
+                }}
+              >
+                <Text style={styles.ringDialText}>Panggil Nomor Seluler ({thread.phone})</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       </Modal>
@@ -395,6 +433,16 @@ const styles = StyleSheet.create({
     color: colors.text.white,
     fontFamily: 'Manrope_800ExtraBold',
     letterSpacing: 0.6,
+  },
+  ringDialFallback: {
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  ringDialText: {
+    ...typography.caption,
+    fontFamily: 'Manrope_700Bold',
+    color: colors.primary,
+    textDecorationLine: 'underline',
   },
   messages: {
     flex: 1,
