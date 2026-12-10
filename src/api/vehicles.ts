@@ -8,6 +8,7 @@ function mapDbToVehicle(v: DbVehicle, mitraName = ''): Vehicle {
   const statusMap: Record<string, VehicleStatus> = {
     tersedia: 'Tersedia',
     disewa: 'Disewa',
+    charging: 'Charging',
     maintenance: 'Maintenance',
   };
 
@@ -22,6 +23,23 @@ function mapDbToVehicle(v: DbVehicle, mitraName = ''): Vehicle {
     transmission: (v.transmission as 'Manual' | 'Matic') || 'Matic',
     seats: v.seats,
     vehicleType: v.vehicle_type === 'motor' || (!v.vehicle_type && v.seats <= 2) ? 'Motor' : 'Mobil',
+    powertrain: (v.powertrain as 'ice' | 'ev' | 'hybrid') || 'ice',
+    batteryCapacityKwh: v.battery_capacity_kwh != null ? Number(v.battery_capacity_kwh) : null,
+    batterySocPercent: v.battery_soc_percent != null ? Number(v.battery_soc_percent) : null,
+    estimatedRangeKm: v.estimated_range_km != null ? Number(v.estimated_range_km) : null,
+    batteryUpdatedAt: v.battery_updated_at ?? null,
+    batterySource: (v.battery_source as 'manual' | 'telematics') || 'manual',
+    luggageCapacityLiters: v.luggage_capacity_liters != null ? Number(v.luggage_capacity_liters) : null,
+    luggageBags: v.luggage_bags != null ? Number(v.luggage_bags) : null,
+    chargingConnectors: Array.isArray(v.charging_connectors) ? v.charging_connectors : [],
+    maxAcKw: v.max_ac_kw != null ? Number(v.max_ac_kw) : null,
+    maxDcKw: v.max_dc_kw != null ? Number(v.max_dc_kw) : null,
+    hasPortableCharger: Boolean(v.has_portable_charger),
+    chargingBufferHours: v.charging_buffer_hours != null ? Number(v.charging_buffer_hours) : 2,
+    minReturnSocPercent: v.min_return_soc_percent != null ? Number(v.min_return_soc_percent) : 30,
+    rechargeFeePerKwh: v.recharge_fee_per_kwh != null ? Number(v.recharge_fee_per_kwh) : 3500,
+    evDepositAmount: v.ev_deposit_amount != null ? Number(v.ev_deposit_amount) : 0,
+    chargingBufferUntil: v.charging_buffer_until ?? null,
     rating: 0,
     mitra: mitraName,
     location: v.location || '',
@@ -41,8 +59,8 @@ export async function fetchVehicles(mitraId?: string): Promise<Vehicle[]> {
     if (mitraId) {
       query = query.eq('mitra_id', mitraId);
     } else {
-      // Catalog renter hanya menampilkan unit yang benar-benar bisa dipesan.
-      query = query.eq('status', 'tersedia');
+      // Catalog renter menampilkan unit yang tersedia serta EV yang sedang dalam siklus charging (untuk pemesanan jadwal berikutnya).
+      query = query.in('status', ['tersedia', 'charging']);
     }
 
     const { data, error } = await query;
@@ -161,24 +179,107 @@ export async function fetchVehicleById(id: string): Promise<Vehicle | null> {
   }
 }
 
-export async function createVehicle(payload: {
-  mitra_id: string;
-  name: string;
-  brand?: string;
-  year?: number;
-  plate: string;
-  transmission: string;
-  seats?: number;
-  vehicle_type?: 'mobil' | 'motor';
-  price_per_day: number;
-  location?: string;
-  description?: string;
-}) {
+export type EvWriteFields = {
+  powertrain?: 'ice' | 'ev' | 'hybrid';
+  battery_capacity_kwh?: number | null;
+  battery_soc_percent?: number | null;
+  estimated_range_km?: number | null;
+  battery_updated_at?: string | null;
+  battery_source?: 'manual' | 'telematics';
+  luggage_capacity_liters?: number | null;
+  luggage_bags?: number | null;
+  charging_connectors?: string[];
+  max_ac_kw?: number | null;
+  max_dc_kw?: number | null;
+  has_portable_charger?: boolean;
+  charging_buffer_hours?: number;
+  min_return_soc_percent?: number;
+  recharge_fee_per_kwh?: number;
+  ev_deposit_amount?: number;
+};
+
+function buildEvPayload(payload: EvWriteFields): Record<string, unknown> {
+  if (payload.powertrain !== 'ev') return {};
+  return {
+    powertrain: 'ev',
+    battery_capacity_kwh: payload.battery_capacity_kwh ?? null,
+    battery_soc_percent: payload.battery_soc_percent ?? null,
+    estimated_range_km: payload.estimated_range_km ?? null,
+    battery_updated_at: payload.battery_updated_at ?? new Date().toISOString(),
+    battery_source: payload.battery_source ?? 'manual',
+    luggage_capacity_liters: payload.luggage_capacity_liters ?? null,
+    luggage_bags: payload.luggage_bags ?? null,
+    charging_connectors: payload.charging_connectors ?? ['AC Type 2'],
+    max_ac_kw: payload.max_ac_kw ?? null,
+    max_dc_kw: payload.max_dc_kw ?? null,
+    has_portable_charger: Boolean(payload.has_portable_charger),
+    charging_buffer_hours: payload.charging_buffer_hours ?? 2,
+    min_return_soc_percent: payload.min_return_soc_percent ?? 30,
+    recharge_fee_per_kwh: payload.recharge_fee_per_kwh ?? 3500,
+    ev_deposit_amount: payload.ev_deposit_amount ?? 0,
+  };
+}
+
+export async function createVehicle(
+  payload: {
+    mitra_id: string;
+    name: string;
+    brand?: string;
+    year?: number;
+    plate: string;
+    transmission: string;
+    seats?: number;
+    vehicle_type?: 'mobil' | 'motor';
+    price_per_day: number;
+    location?: string;
+    description?: string;
+  } & EvWriteFields
+) {
+  const {
+    powertrain,
+    battery_capacity_kwh,
+    battery_soc_percent,
+    estimated_range_km,
+    battery_updated_at,
+    battery_source,
+    luggage_capacity_liters,
+    luggage_bags,
+    charging_connectors,
+    max_ac_kw,
+    max_dc_kw,
+    has_portable_charger,
+    charging_buffer_hours,
+    min_return_soc_percent,
+    recharge_fee_per_kwh,
+    ev_deposit_amount,
+    ...basePayload
+  } = payload;
+
+  const evFields = buildEvPayload({
+    powertrain,
+    battery_capacity_kwh,
+    battery_soc_percent,
+    estimated_range_km,
+    battery_updated_at,
+    battery_source,
+    luggage_capacity_liters,
+    luggage_bags,
+    charging_connectors,
+    max_ac_kw,
+    max_dc_kw,
+    has_portable_charger,
+    charging_buffer_hours,
+    min_return_soc_percent,
+    recharge_fee_per_kwh,
+    ev_deposit_amount,
+  });
+
   const { data, error } = await supabase
     .from('vehicles')
     .insert([
       {
-        ...payload,
+        ...basePayload,
+        ...evFields,
         status: 'tersedia',
         seats: payload.seats || (payload.vehicle_type === 'motor' ? 2 : 5),
         vehicle_type: payload.vehicle_type ?? 'mobil',
@@ -205,11 +306,55 @@ export async function updateVehicle(
     vehicle_type?: 'mobil' | 'motor';
     location?: string;
     description?: string;
-  }
+  } & EvWriteFields
 ) {
+  const {
+    powertrain,
+    battery_capacity_kwh,
+    battery_soc_percent,
+    estimated_range_km,
+    battery_updated_at,
+    battery_source,
+    luggage_capacity_liters,
+    luggage_bags,
+    charging_connectors,
+    max_ac_kw,
+    max_dc_kw,
+    has_portable_charger,
+    charging_buffer_hours,
+    min_return_soc_percent,
+    recharge_fee_per_kwh,
+    ev_deposit_amount,
+    ...basePayload
+  } = payload;
+
+  const evFields =
+    powertrain === 'ev'
+      ? buildEvPayload({
+          powertrain,
+          battery_capacity_kwh,
+          battery_soc_percent,
+          estimated_range_km,
+          battery_updated_at,
+          battery_source,
+          luggage_capacity_liters,
+          luggage_bags,
+          charging_connectors,
+          max_ac_kw,
+          max_dc_kw,
+          has_portable_charger,
+          charging_buffer_hours,
+          min_return_soc_percent,
+          recharge_fee_per_kwh,
+          ev_deposit_amount,
+        })
+      : powertrain === 'ice'
+        ? { powertrain: 'ice' }
+        : {};
+
   const { data, error } = await supabase
     .from('vehicles')
-    .update(payload)
+    .update({ ...basePayload, ...evFields })
     .eq('id', id)
     .select()
     .single();
@@ -217,10 +362,17 @@ export async function updateVehicle(
   return data;
 }
 
-export async function updateVehicleStatus(id: string, status: 'tersedia' | 'disewa' | 'maintenance') {
+export async function updateVehicleStatus(
+  id: string,
+  status: 'tersedia' | 'disewa' | 'charging' | 'maintenance'
+) {
+  const patch: Record<string, unknown> = { status };
+  if (status === 'tersedia') {
+    patch.charging_buffer_until = null;
+  }
   const { data, error } = await supabase
     .from('vehicles')
-    .update({ status })
+    .update(patch)
     .eq('id', id)
     .select()
     .single();
@@ -228,6 +380,35 @@ export async function updateVehicleStatus(id: string, status: 'tersedia' | 'dise
   if (error) {
     throw new Error(error.message);
   }
+  return data;
+}
+
+export async function updateVehicleBatteryStatus(
+  id: string,
+  payload: {
+    battery_soc_percent: number;
+    estimated_range_km: number;
+    status?: 'tersedia' | 'charging';
+  }
+) {
+  const patch: Record<string, unknown> = {
+    battery_soc_percent: payload.battery_soc_percent,
+    estimated_range_km: payload.estimated_range_km,
+    battery_updated_at: new Date().toISOString(),
+  };
+  if (payload.status) {
+    patch.status = payload.status;
+    if (payload.status === 'tersedia') {
+      patch.charging_buffer_until = null;
+    }
+  }
+  const { data, error } = await supabase
+    .from('vehicles')
+    .update(patch)
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
   return data;
 }
 

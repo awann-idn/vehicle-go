@@ -8,7 +8,8 @@ export type Json =
 
 export type UserRole = 'penyewa' | 'mitra' | 'admin';
 export type AccountStatus = 'active' | 'pending' | 'suspended';
-export type VehicleStatus = 'tersedia' | 'disewa' | 'maintenance';
+export type VehicleStatus = 'tersedia' | 'disewa' | 'charging' | 'maintenance';
+export type PowertrainType = 'ice' | 'ev' | 'hybrid';
 export type OrderStatus =
   | 'belum_bayar'
   | 'menunggu_konfirmasi'
@@ -50,6 +51,8 @@ export interface Database {
           p_payment_method?: string | null;
           p_notes?: string | null;
           p_extra_fee?: number;
+          p_estimated_trip_distance_km?: number | null;
+          p_range_warning_acknowledged?: boolean;
         };
         Returns: Json;
       };
@@ -147,6 +150,23 @@ export interface Database {
           status: VehicleStatus;
           location: string | null;
           description: string | null;
+          powertrain?: PowertrainType;
+          battery_capacity_kwh?: number | null;
+          battery_soc_percent?: number | null;
+          estimated_range_km?: number | null;
+          battery_updated_at?: string | null;
+          battery_source?: 'manual' | 'telematics';
+          luggage_capacity_liters?: number | null;
+          luggage_bags?: number | null;
+          charging_connectors?: string[];
+          max_ac_kw?: number | null;
+          max_dc_kw?: number | null;
+          has_portable_charger?: boolean;
+          charging_buffer_hours?: number;
+          min_return_soc_percent?: number;
+          recharge_fee_per_kwh?: number;
+          ev_deposit_amount?: number;
+          charging_buffer_until?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -164,6 +184,23 @@ export interface Database {
           status?: VehicleStatus;
           location?: string | null;
           description?: string | null;
+          powertrain?: PowertrainType;
+          battery_capacity_kwh?: number | null;
+          battery_soc_percent?: number | null;
+          estimated_range_km?: number | null;
+          battery_updated_at?: string | null;
+          battery_source?: 'manual' | 'telematics';
+          luggage_capacity_liters?: number | null;
+          luggage_bags?: number | null;
+          charging_connectors?: string[];
+          max_ac_kw?: number | null;
+          max_dc_kw?: number | null;
+          has_portable_charger?: boolean;
+          charging_buffer_hours?: number;
+          min_return_soc_percent?: number;
+          recharge_fee_per_kwh?: number;
+          ev_deposit_amount?: number;
+          charging_buffer_until?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -181,6 +218,23 @@ export interface Database {
           status?: VehicleStatus;
           location?: string | null;
           description?: string | null;
+          powertrain?: PowertrainType;
+          battery_capacity_kwh?: number | null;
+          battery_soc_percent?: number | null;
+          estimated_range_km?: number | null;
+          battery_updated_at?: string | null;
+          battery_source?: 'manual' | 'telematics';
+          luggage_capacity_liters?: number | null;
+          luggage_bags?: number | null;
+          charging_connectors?: string[];
+          max_ac_kw?: number | null;
+          max_dc_kw?: number | null;
+          has_portable_charger?: boolean;
+          charging_buffer_hours?: number;
+          min_return_soc_percent?: number;
+          recharge_fee_per_kwh?: number;
+          ev_deposit_amount?: number;
+          charging_buffer_until?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -202,6 +256,13 @@ export interface Database {
           status: OrderStatus;
           payment_method: string | null;
           notes: string | null;
+          estimated_trip_distance_km?: number | null;
+          range_warning_acknowledged?: boolean;
+          required_return_soc_percent?: number | null;
+          start_soc_percent?: number | null;
+          end_soc_percent?: number | null;
+          battery_recharge_fee?: number;
+          charging_buffer_until?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -221,6 +282,13 @@ export interface Database {
           status?: OrderStatus;
           payment_method?: string | null;
           notes?: string | null;
+          estimated_trip_distance_km?: number | null;
+          range_warning_acknowledged?: boolean;
+          required_return_soc_percent?: number | null;
+          start_soc_percent?: number | null;
+          end_soc_percent?: number | null;
+          battery_recharge_fee?: number;
+          charging_buffer_until?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -240,6 +308,13 @@ export interface Database {
           status?: OrderStatus;
           payment_method?: string | null;
           notes?: string | null;
+          estimated_trip_distance_km?: number | null;
+          range_warning_acknowledged?: boolean;
+          required_return_soc_percent?: number | null;
+          start_soc_percent?: number | null;
+          end_soc_percent?: number | null;
+          battery_recharge_fee?: number;
+          charging_buffer_until?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -287,6 +362,8 @@ export interface Database {
           findings: Json;
           damage_fee: number;
           approved: boolean;
+          measured_soc_percent?: number | null;
+          portable_charger_present?: boolean | null;
           created_at: string;
         };
         Insert: {
@@ -296,6 +373,8 @@ export interface Database {
           findings?: Json;
           damage_fee?: number;
           approved?: boolean;
+          measured_soc_percent?: number | null;
+          portable_charger_present?: boolean | null;
           created_at?: string;
         };
         Update: {
@@ -305,6 +384,8 @@ export interface Database {
           findings?: Json;
           damage_fee?: number;
           approved?: boolean;
+          measured_soc_percent?: number | null;
+          portable_charger_present?: boolean | null;
           created_at?: string;
         };
       };

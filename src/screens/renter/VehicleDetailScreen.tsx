@@ -1,7 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { RotateCw, Settings2, ShieldCheck, Star, Users } from 'lucide-react-native';
+import {
+  BatteryCharging,
+  Briefcase,
+  Clock,
+  ExternalLink,
+  MapPin,
+  PlugZap,
+  RotateCw,
+  Settings2,
+  ShieldCheck,
+  Star,
+  Users,
+  Zap,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
@@ -12,6 +34,11 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { formatRupiah } from '../../lib/formatters';
+import {
+  formatBatteryUpdatedLabel,
+  formatChargingConnectors,
+  openPlnMobileOrSpkluGuide,
+} from '../../lib/ev';
 import { useVehicle, useVehiclePhotos } from '../../hooks/useVehicles';
 import { useReviews } from '../../hooks/useReviews';
 
@@ -48,7 +75,13 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
         )}
         <View style={styles.heroBadge}>
           <ShieldCheck size={14} color={colors.text.white} />
-          <Text style={styles.heroBadgeText}>Available</Text>
+          <Text style={styles.heroBadgeText}>
+            {vehicle.status === 'Charging'
+              ? 'Sedang Diisi Daya'
+              : vehicle.status === 'Tersedia'
+                ? 'Available'
+                : vehicle.status}
+          </Text>
         </View>
         {validPhotos.length > 0 ? (
           <Pressable
@@ -127,7 +160,115 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
       <Card style={styles.specs}>
         <Spec icon={Settings2} label="Transmisi" value={vehicle.transmission} />
         <Spec icon={Users} label="Kapasitas" value={`${vehicle.seats} kursi`} />
+        {vehicle.powertrain === 'ev' && vehicle.luggageCapacityLiters != null ? (
+          <Spec
+            icon={Briefcase}
+            label="Bagasi"
+            value={`${vehicle.luggageCapacityLiters} L${vehicle.luggageBags ? ` (${vehicle.luggageBags} koper)` : ''}`}
+          />
+        ) : null}
+        {vehicle.powertrain === 'ev' && vehicle.batteryCapacityKwh != null ? (
+          <Spec icon={Zap} label="Kapasitas Baterai" value={`${vehicle.batteryCapacityKwh} kWh`} />
+        ) : null}
       </Card>
+
+      {vehicle.powertrain === 'ev' ? (
+        <Card style={styles.evCard}>
+          <View style={styles.evHeaderRow}>
+            <View style={styles.evBadge}>
+              <Zap size={13} color={colors.text.white} />
+              <Text style={styles.evBadgeText}>MOBIL LISTRIK (EV)</Text>
+            </View>
+            <Text style={styles.evTimestamp}>
+              {formatBatteryUpdatedLabel(vehicle.batteryUpdatedAt)}
+            </Text>
+          </View>
+
+          <View style={styles.evGrid}>
+            <View style={styles.evMetricBox}>
+              <BatteryCharging size={18} color={colors.success} />
+              <Text style={styles.evMetricLabel}>Sisa Baterai</Text>
+              <Text style={styles.evMetricValue}>
+                {vehicle.batterySocPercent != null ? `${vehicle.batterySocPercent}%` : '-'}
+              </Text>
+            </View>
+            <View style={styles.evMetricBox}>
+              <MapPin size={18} color={colors.primary} />
+              <Text style={styles.evMetricLabel}>Estimasi Jarak</Text>
+              <Text style={styles.evMetricValue}>
+                {vehicle.estimatedRangeKm != null ? `${vehicle.estimatedRangeKm} km` : '-'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.evInfoList}>
+            <View style={styles.evInfoRow}>
+              <PlugZap size={16} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.evInfoLabel}>Konektor & Daya Pengisian</Text>
+                <Text style={styles.evInfoVal}>
+                  {formatChargingConnectors(vehicle.chargingConnectors)}
+                  {vehicle.maxAcKw ? ` • AC ${vehicle.maxAcKw} kW` : ''}
+                  {vehicle.maxDcKw ? ` • DC ${vehicle.maxDcKw} kW` : ''}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.evInfoRow}>
+              <Zap size={16} color={vehicle.hasPortableCharger ? colors.success : colors.text.muted} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.evInfoLabel}>Portable Charger Bawaan</Text>
+                <Text style={styles.evInfoVal}>
+                  {vehicle.hasPortableCharger
+                    ? 'Tersedia di bagasi unit (colokan standar rumah)'
+                    : 'Tidak tersedia — gunakan SPKLU umum sesuai tipe konektor'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.evInfoRow}>
+              <Clock size={16} color={colors.warning} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.evInfoLabel}>Ketentuan Pengisian & Pengembalian</Text>
+                <Text style={styles.evInfoVal}>
+                  Kembali minimal {vehicle.minReturnSocPercent ?? 30}% baterai • Jeda charging mitra{' '}
+                  {vehicle.chargingBufferHours ?? 2} jam • Deposit EV{' '}
+                  {formatRupiah(vehicle.evDepositAmount ?? 0)}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.evGuideBox}>
+            <Text style={styles.evGuideTitle}>Panduan Pengisian Daya (Charging)</Text>
+            <Text style={styles.evGuideDesc}>
+              Gunakan aplikasi PLN Mobile untuk cek lokasi & transaksi SPKLU, atau datang langsung ke
+              titik SPKLU Palembang terdekat dengan konektor {formatChargingConnectors(vehicle.chargingConnectors)}.
+            </Text>
+            <View style={styles.evGuideActions}>
+              <Pressable
+                style={styles.evGuidePrimaryBtn}
+                onPress={async () => {
+                  const opened = await openPlnMobileOrSpkluGuide();
+                  if (!opened) {
+                    Alert.alert('PLN Mobile', 'Silakan buka aplikasi PLN Mobile untuk mencari titik SPKLU terdekat.');
+                  }
+                }}
+              >
+                <ExternalLink size={14} color={colors.text.white} />
+                <Text style={styles.evGuidePrimaryText}>Buka PLN Mobile</Text>
+              </Pressable>
+              <Pressable
+                style={styles.evGuideSecondaryBtn}
+                onPress={() => navigation.navigate('RenterMap', { mode: 'discovery', showSpklu: true })}
+              >
+                <MapPin size={14} color={colors.primary} />
+                <Text style={styles.evGuideSecondaryText}>Peta SPKLU</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Card>
+      ) : null}
 
       <Pressable
         style={styles.mitraCard}
@@ -366,5 +507,129 @@ const styles = StyleSheet.create({
   },
   cta: {
     flex: 1,
+  },
+  evCard: {
+    marginTop: spacing.base,
+    backgroundColor: colors.surface,
+    gap: spacing.md,
+  },
+  evHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  evBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.success,
+  },
+  evBadgeText: {
+    ...typography.caption,
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.text.white,
+    letterSpacing: 0.4,
+  },
+  evTimestamp: {
+    ...typography.caption,
+    color: colors.text.muted,
+  },
+  evGrid: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  evMetricBox: {
+    flex: 1,
+    padding: spacing.md,
+    borderRadius: 14,
+    backgroundColor: colors.card,
+    gap: 3,
+  },
+  evMetricLabel: {
+    ...typography.caption,
+    color: colors.text.muted,
+    marginTop: 2,
+  },
+  evMetricValue: {
+    ...typography.h3,
+    fontSize: 18,
+  },
+  evInfoList: {
+    gap: spacing.sm,
+  },
+  evInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  evInfoLabel: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.text.secondary,
+  },
+  evInfoVal: {
+    ...typography.caption,
+    color: colors.text.muted,
+    lineHeight: 17,
+  },
+  evGuideBox: {
+    padding: spacing.md,
+    borderRadius: 14,
+    backgroundColor: 'rgba(31, 122, 77, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(31, 122, 77, 0.2)',
+    gap: spacing.sm,
+  },
+  evGuideTitle: {
+    ...typography.bodySm,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  evGuideDesc: {
+    ...typography.caption,
+    color: colors.text.secondary,
+    lineHeight: 17,
+  },
+  evGuideActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: 2,
+  },
+  evGuidePrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+  },
+  evGuidePrimaryText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.text.white,
+  },
+  evGuideSecondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.stroke,
+  },
+  evGuideSecondaryText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.primary,
   },
 });

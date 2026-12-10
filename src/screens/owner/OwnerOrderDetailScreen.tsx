@@ -2,7 +2,18 @@ import React from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Calendar, Car, CreditCard, MapPin, MessageCircle, Navigation, Phone, User } from 'lucide-react-native';
+import {
+  BatteryCharging,
+  Calendar,
+  Car,
+  CreditCard,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Phone,
+  User,
+  Zap,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
@@ -21,7 +32,7 @@ import { useMitraFleetLocations } from '../../hooks/useTracking';
 import { PALEMBANG_CENTER, PALEMBANG_POLYGON } from '../../lib/geofence';
 import { getOrCreateChat } from '../../api/chat';
 import { fetchInspectionByOrderId } from '../../api/inspections';
-import { useVehiclePhotos } from '../../hooks/useVehicles';
+import { useVehicle, useVehiclePhotos } from '../../hooks/useVehicles';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OwnerOrderDetail'>;
 
@@ -30,6 +41,7 @@ export default function OwnerOrderDetailScreen({ navigation, route }: Props) {
   const markLinkRead = useMarkLinkRead();
   const markLink = markLinkRead.mutate;
   const { data: order, isLoading } = useOrder(route.params.id);
+  const { data: vehicle } = useVehicle(order?.vehicleId ?? '');
   const { data: fleetLocations = [] } = useMitraFleetLocations(user?.id);
   const liveLocation = fleetLocations.find((loc) => loc.orderId === route.params.id);
   const { data: beforePhotos = [] } = useVehiclePhotos(order?.vehicleId ?? '');
@@ -260,6 +272,29 @@ export default function OwnerOrderDetailScreen({ navigation, route }: Props) {
         <Text style={styles.totalValue}>{formatRupiah(order.total)}</Text>
       </View>
 
+      {vehicle?.powertrain === 'ev' ? (
+        <Card style={styles.evCard}>
+          <Row
+            icon={Zap}
+            label="Info Mobil Listrik (EV)"
+            value={`Deposit EV ${formatRupiah(order.deposit ?? 0)} • Min. baterai kembali ${
+              order.requiredReturnSocPercent ?? vehicle.minReturnSocPercent ?? 30
+            }%`}
+          />
+          <Row
+            icon={BatteryCharging}
+            label="Status Baterai Sewa"
+            value={`Awal: ${order.startSocPercent ?? '-'}% • Kembali: ${
+              order.endSocPercent ?? '-'
+            }%${
+              (order.batteryRechargeFee ?? 0) > 0
+                ? ` • Biaya recharge ${formatRupiah(order.batteryRechargeFee ?? 0)}`
+                : ''
+            }`}
+          />
+        </Card>
+      ) : null}
+
       <View style={styles.actions}>
         <PrimaryButton
           label="Hubungi Penyewa"
@@ -326,6 +361,11 @@ const styles = StyleSheet.create({
   card: {
     gap: spacing.md,
     backgroundColor: colors.surface,
+  },
+  evCard: {
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    marginTop: spacing.base,
   },
   row: {
     flexDirection: 'row',

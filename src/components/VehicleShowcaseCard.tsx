@@ -1,6 +1,6 @@
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { RotateCw, Settings2, Star, Users } from 'lucide-react-native';
+import { BatteryCharging, RotateCw, Settings2, Star, Users, Zap } from 'lucide-react-native';
 import { Vehicle } from '../api/types';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
@@ -15,6 +15,13 @@ type Props = {
 
 export function VehicleShowcaseCard({ vehicle, onPress, onBookPress }: Props) {
   const isAvailable = vehicle.status === 'Tersedia';
+  const isCharging = vehicle.status === 'Charging';
+  const isEv = vehicle.powertrain === 'ev';
+  const statusDotColor = isAvailable
+    ? colors.success
+    : isCharging
+      ? colors.warning
+      : colors.danger;
 
   return (
     <Pressable
@@ -37,20 +44,28 @@ export function VehicleShowcaseCard({ vehicle, onPress, onBookPress }: Props) {
             <View
               style={[
                 styles.statusDot,
-                { backgroundColor: isAvailable ? colors.success : colors.danger },
+                { backgroundColor: statusDotColor },
               ]}
             />
             <Text style={styles.statusText}>
-              {isAvailable ? 'Tersedia' : vehicle.status}
+              {isAvailable ? 'Tersedia' : isCharging ? 'Sedang Charging' : vehicle.status}
             </Text>
           </View>
 
-          {vehicle.has360Photos ? (
-            <View style={styles.badge360}>
-              <RotateCw size={11} color={colors.text.white} />
-              <Text style={styles.badge360Text}>360°</Text>
-            </View>
-          ) : null}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {isEv ? (
+              <View style={styles.evPill}>
+                <Zap size={11} color={colors.text.white} />
+                <Text style={styles.badge360Text}>EV</Text>
+              </View>
+            ) : null}
+            {vehicle.has360Photos ? (
+              <View style={styles.badge360}>
+                <RotateCw size={11} color={colors.text.white} />
+                <Text style={styles.badge360Text}>360°</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
       </View>
 
@@ -82,15 +97,38 @@ export function VehicleShowcaseCard({ vehicle, onPress, onBookPress }: Props) {
             <Users size={13} color={colors.text.secondary} />
             <Text style={styles.specText}>{vehicle.seats} KURSI</Text>
           </View>
+          {isEv && vehicle.batterySocPercent != null ? (
+            <View style={styles.specItem}>
+              <BatteryCharging size={13} color={colors.success} />
+              <Text style={[styles.specText, { color: colors.success }]}>
+                {vehicle.batterySocPercent}%{vehicle.estimatedRangeKm != null ? ` • ${vehicle.estimatedRangeKm} KM` : ''}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.tagRow}>
           <View style={styles.tag}>
             <Text style={styles.tagText}>LEPAS KUNCI</Text>
           </View>
-          <View style={styles.tag}>
-            <Text style={styles.tagText}>TANPA DEPOSIT</Text>
-          </View>
+          {isEv ? (
+            <>
+              {vehicle.hasPortableCharger ? (
+                <View style={[styles.tag, styles.evTag]}>
+                  <Text style={[styles.tagText, styles.evTagText]}>PORTABLE CHARGER</Text>
+                </View>
+              ) : null}
+              {vehicle.chargingConnectors && vehicle.chargingConnectors.length > 0 ? (
+                <View style={styles.tag}>
+                  <Text style={styles.tagText}>{vehicle.chargingConnectors.join(' / ')}</Text>
+                </View>
+              ) : null}
+            </>
+          ) : (
+            <View style={styles.tag}>
+              <Text style={styles.tagText}>TANPA DEPOSIT</Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.footer}>
@@ -109,7 +147,7 @@ export function VehicleShowcaseCard({ vehicle, onPress, onBookPress }: Props) {
             ]}
           >
             <Text style={[styles.bookBtnText, !isAvailable && styles.bookBtnTextDisabled]}>
-              {isAvailable ? 'PESAN' : 'DISEWA'}
+              {isAvailable ? 'PESAN' : isCharging ? 'CHARGING' : 'DISEWA'}
             </Text>
           </Pressable>
         </View>
@@ -182,6 +220,21 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     backgroundColor: 'rgba(26, 33, 56, 0.85)',
+  },
+  evPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.success,
+  },
+  evTag: {
+    backgroundColor: 'rgba(31, 122, 77, 0.12)',
+  },
+  evTagText: {
+    color: colors.success,
   },
   badge360Text: {
     fontFamily: 'Manrope_800ExtraBold',

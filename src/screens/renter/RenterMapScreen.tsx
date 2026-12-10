@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Users,
+  Zap,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { VehigoMap, VehigoMapRef, VehigoMarker, VehigoPolygon } from '../../components/VehigoMapView';
@@ -23,7 +24,10 @@ import { useAuth } from '../../features/auth/useAuth';
 import { useMitras } from '../../hooks/useMitras';
 import { useOrders } from '../../hooks/useOrders';
 import { useMyTripLocation } from '../../hooks/useTracking';
+import { useChargingStations } from '../../hooks/useChargingStations';
+import { ChargingStation } from '../../api/chargingStations';
 import { getOrCreateChat } from '../../api/chat';
+import { openPlnMobileOrSpkluGuide } from '../../lib/ev';
 import {
   getPalembangZoneStatus,
   PALEMBANG_CENTER,
@@ -40,6 +44,7 @@ export default function RenterMapScreen({ navigation, route }: Props) {
   const { user } = useAuth();
   const { data: mitras = [] } = useMitras();
   const { data: orders = [] } = useOrders('renter', user?.id);
+  const { data: chargingStations = [] } = useChargingStations();
 
   const activeOrder = useMemo(() => {
     if (route.params?.orderId) {
@@ -51,6 +56,8 @@ export default function RenterMapScreen({ navigation, route }: Props) {
   const [userMode, setUserMode] = useState<'discovery' | 'trip' | null>(null);
   const mode = userMode ?? route.params?.mode ?? (route.params?.orderId ? 'trip' : 'discovery');
   const setMode = setUserMode;
+  const [showSpklu, setShowSpklu] = useState<boolean>(Boolean(route.params?.showSpklu));
+  const [selectedStation, setSelectedStation] = useState<ChargingStation | null>(null);
   const [rentalType, setRentalType] = useState<'Lepas Kunci' | 'Dengan Sopir'>('Lepas Kunci');
   const [selectedMitraId, setSelectedMitraId] = useState<string | null>(null);
   const [localCoord, setLocalCoord] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -188,7 +195,10 @@ export default function RenterMapScreen({ navigation, route }: Props) {
                 coordinate={{ latitude: mitra.latitude, longitude: mitra.longitude }}
                 title={mitra.name}
                 description={`${mitra.units} unit tersedia`}
-                onPress={() => setSelectedMitraId(mitra.id)}
+                onPress={() => {
+                  setSelectedMitraId(mitra.id);
+                  setSelectedStation(null);
+                }}
               >
                 <View
                   style={[
@@ -240,6 +250,30 @@ export default function RenterMapScreen({ navigation, route }: Props) {
               </View>
             </VehigoMarker>
           ) : null}
+
+          {showSpklu
+            ? chargingStations.map((station) => (
+                <VehigoMarker
+                  key={station.id}
+                  coordinate={{ latitude: station.latitude, longitude: station.longitude }}
+                  title={station.name}
+                  description={`${station.connectors.join(', ')}${station.maxPowerKw ? ` • ${station.maxPowerKw} kW` : ''}`}
+                  onPress={() => setSelectedStation(station)}
+                >
+                  <View
+                    style={[
+                      styles.spkluPin,
+                      selectedStation?.id === station.id && styles.spkluPinActive,
+                    ]}
+                  >
+                    <Zap size={12} color={colors.text.white} />
+                    <Text style={styles.spkluPinText} numberOfLines={1}>
+                      SPKLU
+                    </Text>
+                  </View>
+                </VehigoMarker>
+              ))
+            : null}
         </VehigoMap>
 
         {/* Floating top controls */}
@@ -273,9 +307,26 @@ export default function RenterMapScreen({ navigation, route }: Props) {
             </View>
           )}
 
-          <Pressable style={styles.circleBtn} onPress={recenter}>
-            <Crosshair size={19} color={colors.primary} />
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Pressable
+              style={[styles.spkluToggleBtn, showSpklu && styles.spkluToggleBtnActive]}
+              onPress={() => {
+                setShowSpklu((prev) => {
+                  const next = !prev;
+                  if (!next) setSelectedStation(null);
+                  return next;
+                });
+              }}
+            >
+              <Zap size={15} color={showSpklu ? colors.text.white : colors.success} />
+              <Text style={[styles.spkluToggleText, showSpklu && { color: colors.text.white }]}>
+                SPKLU
+              </Text>
+            </Pressable>
+            <Pressable style={styles.circleBtn} onPress={recenter}>
+              <Crosshair size={19} color={colors.primary} />
+            </Pressable>
+          </View>
         </View>
       </View>
 
@@ -379,7 +430,40 @@ export default function RenterMapScreen({ navigation, route }: Props) {
               </Pressable>
             </View>
 
-            {selectedMitra ? (
+            {selectedStation ? (
+              <View style={styles.spkluCard}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.selectedMitraName} numberOfLines={1}>
+                    {selectedStation.name}
+                  </Text>
+                  <Text style={styles.selectedMitraMeta} numberOfLines={2}>
+                    {selectedStation.address}
+                  </Text>
+                  <Text style={[styles.selectedMitraMeta, { color: colors.success }]}>
+                    {selectedStation.connectors.join(' • ')}
+                    {selectedStation.maxPowerKw ? ` • Max ${selectedStation.maxPowerKw} kW` : ''}
+                  </Text>
+                </View>
+                <View style={{ gap: 6 }}>
+                  <Pressable
+                    style={styles.spkluActionBtn}
+                    onPress={() =>
+                      void Linking.openURL(
+                        `https://www.google.com/maps/search/?api=1&query=${selectedStation.latitude},${selectedStation.longitude}`
+                      )
+                    }
+                  >
+                    <Text style={styles.mitraOpenText}>Rute</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.spkluActionBtn, { backgroundColor: colors.success }]}
+                    onPress={() => void openPlnMobileOrSpkluGuide(selectedStation.externalUrl)}
+                  >
+                    <Text style={styles.mitraOpenText}>PLN</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : selectedMitra ? (
               <Pressable
                 style={styles.selectedMitraCard}
                 onPress={() => navigation.navigate('MitraProfile', { id: selectedMitra.id })}
@@ -698,5 +782,62 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_800ExtraBold',
     fontSize: 13,
     color: colors.text.white,
+  },
+  spkluPin: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.success,
+    borderWidth: 1.5,
+    borderColor: colors.text.white,
+  },
+  spkluPinActive: {
+    backgroundColor: colors.primary,
+  },
+  spkluPinText: {
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 10,
+    color: colors.text.white,
+  },
+  spkluToggleBtn: {
+    height: 42,
+    paddingHorizontal: 11,
+    borderRadius: 21,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.stroke,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  spkluToggleBtnActive: {
+    backgroundColor: colors.success,
+    borderColor: colors.success,
+  },
+  spkluToggleText: {
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 11,
+    color: colors.success,
+  },
+  spkluCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: 'rgba(31, 122, 77, 0.08)',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(31, 122, 77, 0.25)',
+    marginTop: 4,
+  },
+  spkluActionBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
   },
 });

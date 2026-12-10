@@ -10,6 +10,8 @@ export type SearchFilterState = {
   seats: 'Semua' | '2' | '5' | '7';
   maxPrice: number | null;
   minRating: number | null;
+  powertrain: 'Semua' | 'EV' | 'BBM';
+  connector: 'Semua' | 'AC Type 2' | 'DC CCS2' | 'CHAdeMO';
 };
 
 export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
@@ -17,6 +19,8 @@ export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
   seats: 'Semua',
   maxPrice: null,
   minRating: null,
+  powertrain: 'Semua',
+  connector: 'Semua',
 };
 
 type Props = {
@@ -39,6 +43,8 @@ const RATING_OPTIONS: { label: string; value: number | null }[] = [
   { label: '4.5+', value: 4.5 },
   { label: '4.0+', value: 4.0 },
 ];
+const POWERTRAIN_OPTIONS: SearchFilterState['powertrain'][] = ['Semua', 'EV', 'BBM'];
+const CONNECTOR_OPTIONS: SearchFilterState['connector'][] = ['Semua', 'AC Type 2', 'DC CCS2', 'CHAdeMO'];
 
 export function SearchFilterModal({ visible, initialFilters, onClose, onApply }: Props) {
   const [draftOverride, setDraftOverride] = useState<SearchFilterState | null>(null);
@@ -144,6 +150,42 @@ export function SearchFilterModal({ visible, initialFilters, onClose, onApply }:
                         {opt.label}
                       </Text>
                     </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.sectionLabel}>TENAGA PENGGERAK</Text>
+            <View style={styles.segmentRow}>
+              {POWERTRAIN_OPTIONS.map((item) => {
+                const active = draft.powertrain === item;
+                return (
+                  <Pressable
+                    key={item}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                    onPress={() => updateDraft((prev) => ({ ...prev, powertrain: item }))}
+                  >
+                    <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                      {item === 'EV' ? 'Listrik (EV)' : item}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.sectionLabel}>KONEKTOR CHARGING (EV)</Text>
+            <View style={styles.chipRow}>
+              {CONNECTOR_OPTIONS.map((item) => {
+                const active = draft.connector === item;
+                return (
+                  <Pressable
+                    key={item}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => updateDraft((prev) => ({ ...prev, connector: item }))}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {item}
+                    </Text>
                   </Pressable>
                 );
               })}

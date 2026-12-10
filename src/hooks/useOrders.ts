@@ -6,6 +6,7 @@ import {
   fetchOrderById,
   createOrder,
   updateOrderStatus,
+  recordEvReturnSettlement,
   subscribeToOrders,
 } from '../api/orders';
 import { Database } from '../lib/database.types';
@@ -61,6 +62,17 @@ export function useUpdateOrderStatus() {
     }) => updateOrderStatus(id, status),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
+    },
+  });
+}
+
+export function useRecordEvReturnSettlement() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: recordEvReturnSettlement,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['vehicles'] });
     },
   });
 }

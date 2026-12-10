@@ -24,7 +24,7 @@ export type RootStackParamList = {
   OwnerAddVehicle: { id?: string } | undefined;
   OwnerChatDetail: { id: string };
   VehicleDetail: { id: string };
-  SearchResults: { startDate?: string; endDate?: string; category?: 'Mobil' | 'Motor' } | undefined;
+  SearchResults: { startDate?: string; endDate?: string; category?: 'Mobil' | 'Motor' | 'EV' } | undefined;
   MitraProfile: { id: string };
   Reviews: { vehicleId?: string; mitraId?: string } | undefined;
   BookingGateway: { vehicleId: string; startDate?: string; endDate?: string };
@@ -39,7 +39,7 @@ export type RootStackParamList = {
   RenterProfileEdit: undefined;
   RenterVerification: undefined;
   DatePicker: { vehicleId?: string };
-  RenterMap: { mode?: 'discovery' | 'trip'; orderId?: string } | undefined;
+  RenterMap: { mode?: 'discovery' | 'trip'; orderId?: string; showSpklu?: boolean } | undefined;
   OwnerFleetMap: { focusOrderId?: string } | undefined;
   AppSettings: undefined;
   HelpCenter: undefined;

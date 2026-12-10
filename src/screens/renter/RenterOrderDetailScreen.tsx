@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Calendar, Car, CreditCard, MessageCircle, User } from 'lucide-react-native';
+import {
+  BatteryCharging,
+  Calendar,
+  Car,
+  CreditCard,
+  ExternalLink,
+  MapPin,
+  MessageCircle,
+  User,
+  Zap,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
@@ -12,7 +22,9 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { formatRupiah } from '../../lib/formatters';
+import { formatChargingConnectors, openPlnMobileOrSpkluGuide } from '../../lib/ev';
 import { useOrder, useUpdateOrderStatus } from '../../hooks/useOrders';
+import { useVehicle } from '../../hooks/useVehicles';
 import { getOrCreateChat } from '../../api/chat';
 import { useAuth } from '../../features/auth/useAuth';
 import { useMarkLinkRead } from '../../hooks/useNotifications';
@@ -22,6 +34,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'RenterOrderDetail'>;
 
 export default function RenterOrderDetailScreen({ navigation, route }: Props) {
   const { data: order, isLoading } = useOrder(route.params.id);
+  const { data: vehicle } = useVehicle(order?.vehicleId ?? '');
   const updateStatus = useUpdateOrderStatus();
   const { user } = useAuth();
   const { data: reviewedOrderIds = [] } = useReviewedOrderIds(user?.id);
@@ -95,6 +108,73 @@ export default function RenterOrderDetailScreen({ navigation, route }: Props) {
         <Text style={styles.totalLabel}>TOTAL PEMBAYARAN</Text>
         <Text style={styles.totalValue}>{formatRupiah(order.total)}</Text>
       </View>
+
+      {vehicle?.powertrain === 'ev' ? (
+        <Card style={styles.evCard}>
+          <Row
+            icon={Zap}
+            label="Unit EV & Konektor"
+            value={`${formatChargingConnectors(vehicle.chargingConnectors)} • ${
+              vehicle.hasPortableCharger ? 'Ada Portable Charger' : 'Tanpa Portable Charger'
+            }`}
+          />
+          <Row
+            icon={BatteryCharging}
+            label="Ketentuan Baterai"
+            value={`Min. kembali ${
+              order.requiredReturnSocPercent ?? vehicle.minReturnSocPercent ?? 30
+            }% • Deposit ${formatRupiah(order.deposit ?? 0)}${
+              (order.batteryRechargeFee ?? 0) > 0
+                ? ` • Biaya isi ulang ${formatRupiah(order.batteryRechargeFee ?? 0)}`
+                : ''
+            }`}
+          />
+          {order.status === 'Berlangsung' ? (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: colors.primary,
+                }}
+                onPress={() => void openPlnMobileOrSpkluGuide()}
+              >
+                <ExternalLink size={14} color={colors.text.white} />
+                <Text style={{ ...typography.caption, fontWeight: '700', color: colors.text.white }}>
+                  PLN Mobile
+                </Text>
+              </Pressable>
+              <Pressable
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: colors.background,
+                  borderWidth: 1,
+                  borderColor: colors.stroke,
+                }}
+                onPress={() =>
+                  navigation.navigate('RenterMap', { mode: 'discovery', showSpklu: true })
+                }
+              >
+                <MapPin size={14} color={colors.primary} />
+                <Text style={{ ...typography.caption, fontWeight: '700', color: colors.primary }}>
+                  Peta SPKLU
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
 
       <View style={styles.actions}>
         {canCancel ? (
@@ -229,6 +309,11 @@ const styles = StyleSheet.create({
   card: {
     gap: spacing.md,
     backgroundColor: colors.surface,
+  },
+  evCard: {
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    marginTop: spacing.base,
   },
   row: {
     flexDirection: 'row',

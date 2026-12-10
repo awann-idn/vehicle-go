@@ -17,7 +17,7 @@ import { useAuth } from '../../features/auth/useAuth';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OwnerApp'>;
 
-const tabs = ['Semua', 'Tersedia', 'Disewa', 'Maintenance'];
+const tabs = ['Semua', 'Tersedia', 'Disewa', 'Charging', 'Maintenance'];
 
 export default function OwnerFleetScreen({ navigation }: Props) {
   const [query, setQuery] = useState('');
@@ -73,7 +73,12 @@ export default function OwnerFleetScreen({ navigation }: Props) {
               </View>
               <View style={styles.cardText}>
                 <Text style={styles.name}>{vehicle.name}</Text>
-                <Text style={styles.plate}>{vehicle.plate}</Text>
+                <Text style={styles.plate}>
+                  {vehicle.plate}
+                  {vehicle.powertrain === 'ev'
+                    ? ` • EV${vehicle.batterySocPercent != null ? ` ${vehicle.batterySocPercent}%` : ''}`
+                    : ''}
+                </Text>
                 <Text style={styles.price}>{formatRupiah(vehicle.pricePerDay)}/hari</Text>
               </View>
               <StatusBadge
@@ -81,7 +86,7 @@ export default function OwnerFleetScreen({ navigation }: Props) {
                 tone={
                   vehicle.status === 'Tersedia'
                     ? 'success'
-                    : vehicle.status === 'Disewa'
+                    : vehicle.status === 'Disewa' || vehicle.status === 'Charging'
                       ? 'warning'
                       : 'danger'
                 }

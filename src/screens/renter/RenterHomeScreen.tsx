@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Star,
+  Zap,
 } from 'lucide-react-native';
 import { SkeletonCard } from '../../components/SkeletonCard';
 import { VehicleShowcaseCard } from '../../components/VehicleShowcaseCard';
@@ -53,7 +54,7 @@ export default function RenterHomeScreen({ navigation }: Props) {
   const unreadCount = useUnreadNotificationsCount(user?.id);
   const startDate = useSearchPrefsStore((s) => s.startDate);
   const endDate = useSearchPrefsStore((s) => s.endDate);
-  const [selectedCategory, setSelectedCategory] = useState<'Mobil' | 'Motor'>('Mobil');
+  const [selectedCategory, setSelectedCategory] = useState<'Mobil' | 'Motor' | 'EV'>('Mobil');
 
   const firstName = useMemo(() => {
     const raw = profile?.full_name?.trim();
@@ -67,7 +68,10 @@ export default function RenterHomeScreen({ navigation }: Props) {
   );
 
   const featuredVehicles = useMemo(() => {
-    const filtered = vehicles.filter((v) => v.vehicleType === selectedCategory);
+    const filtered =
+      selectedCategory === 'EV'
+        ? vehicles.filter((v) => v.powertrain === 'ev')
+        : vehicles.filter((v) => v.vehicleType === selectedCategory);
     return (filtered.length > 0 ? filtered : vehicles).slice(0, 5);
   }, [selectedCategory, vehicles]);
 
@@ -239,6 +243,38 @@ export default function RenterHomeScreen({ navigation }: Props) {
             Motor
           </Text>
         </Pressable>
+
+        <Pressable
+          style={[
+            styles.categoryCard,
+            selectedCategory === 'EV' && styles.categoryCardActive,
+          ]}
+          onPress={() => {
+            setSelectedCategory('EV');
+            navigation.navigate('SearchResults', { category: 'EV' });
+          }}
+        >
+          <View
+            style={[
+              styles.categoryIconCircle,
+              selectedCategory === 'EV' && styles.categoryIconCircleActive,
+            ]}
+          >
+            <Zap
+              size={22}
+              color={selectedCategory === 'EV' ? colors.text.white : colors.success}
+            />
+          </View>
+          <Text
+            style={[
+              styles.categoryLabel,
+              selectedCategory === 'EV' && styles.categoryLabelActive,
+            ]}
+            numberOfLines={1}
+          >
+            Mobil EV
+          </Text>
+        </Pressable>
       </View>
 
       {/* Bento Booking Card: Dates + Dark CTA */}
@@ -277,7 +313,9 @@ export default function RenterHomeScreen({ navigation }: Props) {
             })
           }
         >
-          <Text style={styles.searchCtaText}>Cari {selectedCategory} di Palembang</Text>
+          <Text style={styles.searchCtaText}>
+            Cari {selectedCategory === 'EV' ? 'Mobil Listrik (EV)' : selectedCategory} di Palembang
+          </Text>
         </Pressable>
       </View>
 
@@ -607,7 +645,7 @@ const styles = StyleSheet.create({
   },
   categoryRow: {
     flexDirection: 'row',
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   categoryCard: {
     flex: 1,
@@ -615,10 +653,10 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: colors.stroke,
-    paddingVertical: 16,
-    paddingHorizontal: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 8,
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   categoryCardActive: {
     borderColor: colors.primary,

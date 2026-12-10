@@ -36,7 +36,7 @@ const SCOPE_TABS = ['Semua', 'Kendaraan', 'Mitra'];
 export default function SearchResultsScreen({ navigation, route }: Props) {
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<string>('Semua');
-  const [category, setCategory] = useState<'Semua' | 'Mobil' | 'Motor'>(
+  const [category, setCategory] = useState<'Semua' | 'Mobil' | 'Motor' | 'EV'>(
     route.params?.category ?? 'Semua'
   );
   const [filters, setFilters] = useState<SearchFilterState>(DEFAULT_SEARCH_FILTERS);
@@ -63,6 +63,8 @@ export default function SearchResultsScreen({ navigation, route }: Props) {
     if (filters.seats !== 'Semua') count += 1;
     if (filters.maxPrice !== null) count += 1;
     if (filters.minRating !== null) count += 1;
+    if (filters.powertrain !== 'Semua') count += 1;
+    if (filters.connector !== 'Semua') count += 1;
     return count;
   }, [filters]);
 
@@ -74,6 +76,7 @@ export default function SearchResultsScreen({ navigation, route }: Props) {
 
       if (category === 'Motor' && vehicle.vehicleType !== 'Motor') return false;
       if (category === 'Mobil' && vehicle.vehicleType !== 'Mobil') return false;
+      if (category === 'EV' && vehicle.powertrain !== 'ev') return false;
 
       const matchesQuery =
         !q ||
@@ -90,6 +93,14 @@ export default function SearchResultsScreen({ navigation, route }: Props) {
       if (filters.seats === '7' && vehicle.seats < 7) return false;
       if (filters.maxPrice !== null && vehicle.pricePerDay > filters.maxPrice) return false;
       if (filters.minRating !== null && vehicle.rating < filters.minRating) return false;
+      if (filters.powertrain === 'EV' && vehicle.powertrain !== 'ev') return false;
+      if (filters.powertrain === 'BBM' && vehicle.powertrain === 'ev') return false;
+      if (
+        filters.connector !== 'Semua' &&
+        !(vehicle.chargingConnectors ?? []).includes(filters.connector)
+      ) {
+        return false;
+      }
 
       return true;
     });
@@ -140,7 +151,7 @@ export default function SearchResultsScreen({ navigation, route }: Props) {
 
       {/* Active filter / category / date chips */}
       <View style={styles.chipsRow}>
-        {(['Semua', 'Mobil', 'Motor'] as const).map((cat) => {
+        {(['Semua', 'Mobil', 'Motor', 'EV'] as const).map((cat) => {
           const active = category === cat;
           return (
             <Pressable
@@ -148,7 +159,9 @@ export default function SearchResultsScreen({ navigation, route }: Props) {
               style={[styles.chip, active && styles.chipActive]}
               onPress={() => setCategory(cat)}
             >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                {cat === 'EV' ? 'Mobil EV' : cat}
+              </Text>
             </Pressable>
           );
         })}

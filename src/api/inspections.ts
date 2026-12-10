@@ -41,12 +41,22 @@ export async function saveInspection(payload: {
   findings: { label: string; value: string; ok: boolean }[];
   damageFee: number;
   approved: boolean;
+  measuredSocPercent?: number | null;
+  portableChargerPresent?: boolean | null;
 }) {
   const existing = await supabase
     .from('inspections')
     .select('id')
     .eq('order_id', payload.orderId)
     .maybeSingle();
+
+  const evFields: Record<string, unknown> = {};
+  if (payload.measuredSocPercent !== undefined) {
+    evFields.measured_soc_percent = payload.measuredSocPercent;
+  }
+  if (payload.portableChargerPresent !== undefined) {
+    evFields.portable_charger_present = payload.portableChargerPresent;
+  }
 
   if (existing.data?.id) {
     const { data, error } = await supabase
@@ -56,6 +66,7 @@ export async function saveInspection(payload: {
         findings: payload.findings,
         damage_fee: payload.damageFee,
         approved: payload.approved,
+        ...evFields,
       })
       .eq('id', existing.data.id)
       .select()
@@ -73,6 +84,7 @@ export async function saveInspection(payload: {
       findings: payload.findings,
       damage_fee: payload.damageFee,
       approved: payload.approved,
+      ...evFields,
     })
     .select()
     .single();

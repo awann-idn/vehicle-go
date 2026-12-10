@@ -32,6 +32,7 @@ function mapDbToOrder(o: DbOrder & { profiles?: { full_name: string; phone: stri
     end: formatDate(o.end_date),
     startDateRaw: o.start_date,
     days: o.days,
+    deposit: Number(o.deposit ?? 0),
     total: Number(o.total),
     status: statusMap[o.status] || 'Belum Bayar',
     payment: o.payment_method || 'Belum dipilih',
@@ -40,6 +41,13 @@ function mapDbToOrder(o: DbOrder & { profiles?: { full_name: string; phone: stri
     vehicleId: o.vehicle_id,
     mitraId: o.mitra_id,
     mitraName: o.mitra_profiles?.business_name || '',
+    estimatedTripDistanceKm: o.estimated_trip_distance_km ?? null,
+    rangeWarningAcknowledged: Boolean(o.range_warning_acknowledged),
+    requiredReturnSocPercent: o.required_return_soc_percent ?? null,
+    startSocPercent: o.start_soc_percent ?? null,
+    endSocPercent: o.end_soc_percent ?? null,
+    batteryRechargeFee: Number(o.battery_recharge_fee ?? 0),
+    chargingBufferUntil: o.charging_buffer_until ?? null,
   };
 }
 
@@ -137,6 +145,8 @@ export async function createOrder(payload: {
   payment_method?: string;
   notes?: string;
   extra_fee?: number;
+  estimated_trip_distance_km?: number | null;
+  range_warning_acknowledged?: boolean;
 }): Promise<Order> {
   try {
     const { data: vehicle, error: vehicleError } = await supabase
@@ -147,17 +157,27 @@ export async function createOrder(payload: {
     if (vehicleError) throw new Error(`Kendaraan tidak dapat diverifikasi: ${vehicleError.message}`);
     if (!vehicle) throw new Error(`Kendaraan tidak ditemukan di project Supabase aktif (ID: ${payload.vehicle_id})`);
 
-    const { data, error } = await supabase.rpc('create_order_atomic', {
+    const rpcParams: Record<string, unknown> = {
       p_vehicle_id: payload.vehicle_id,
       p_start_date: payload.start_date,
       p_end_date: payload.end_date,
       p_payment_method: payload.payment_method ?? null,
       p_notes: payload.notes ?? null,
       p_extra_fee: payload.extra_fee ?? 0,
-    });
+    };
+
+    if (payload.estimated_trip_distance_km != null || payload.range_warning_acknowledged) {
+      rpcParams.p_estimated_trip_distance_km = payload.estimated_trip_distance_km ?? null;
+      rpcParams.p_range_warning_acknowledged = Boolean(payload.range_warning_acknowledged);
+    }
+
+    const { data, error } = await (supabase.rpc as any)('create_order_atomic', rpcParams);
 
     if (error) {
-      const code = error.message.match(/VEHICLE_[A-Z_]+|AUTH_REQUIRED|INVALID_DATE_RANGE|INVALID_EXTRA_FEE/)?.[0];
+      const code = error.message.match(/VEHICLE_[A-Z_]+|AUTH_REQUIRED|INVALID_DATE_RANGE|INVALID_EXTRA_FEE|INVALID_TRIP_DISTANCE/)?.[0];
+      if (code === 'VEHICLE_CHARGING_BUFFER_CONFLICT') {
+        throw new Error('Unit EV sedang dalam waktu pengisian daya untuk jadwal ini. Silakan pilih tanggal lain.');
+      }
       throw new Error(code ? `Booking ditolak: ${code}` : error.message);
     }
     if (!data) throw new Error('Pesanan tidak berhasil dibuat');
@@ -166,6 +186,21 @@ export async function createOrder(payload: {
   } catch (error) {
     throw error instanceof Error ? error : new Error('Gagal membuat pesanan');
   }
+}
+
+export async function recordEvReturnSettlement(payload: {
+  orderId: string;
+  endSocPercent: number;
+  portableChargerPresent?: boolean;
+}): Promise<Order> {
+  const { data, error } = await (supabase.rpc as any)('record_ev_return_settlement', {
+    p_order_id: payload.orderId,
+    p_end_soc_percent: payload.endSocPercent,
+    p_portable_charger_present: payload.portableChargerPresent ?? true,
+  });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error('Gagal mencatat pengembalian baterai EV.');
+  return mapDbToOrder(data as DbOrder);
 }
 
 export async function updateOrderStatus(id: string, status: Database['public']['Tables']['orders']['Row']['status']) {

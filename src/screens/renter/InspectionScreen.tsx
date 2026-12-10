@@ -1,35 +1,67 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AlertTriangle, Camera, CheckCircle2, Wrench } from 'lucide-react-native';
+import { AlertTriangle, BatteryCharging, Camera, CheckCircle2, Wrench, Zap } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { Stepper } from '../../components/Stepper';
 import { Card } from '../../components/Card';
+import { TextField } from '../../components/TextField';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useAuth } from '../../features/auth/useAuth';
 import { captureAndCompressImage, encodeImageBase64, uploadDocument } from '../../lib/storage';
 import { analyzeInspection, InspectionFinding, saveInspection } from '../../api/inspections';
+import { useOrder, useRecordEvReturnSettlement } from '../../hooks/useOrders';
+import { useVehicle } from '../../hooks/useVehicles';
+import { calculateEvRechargeFee } from '../../lib/ev';
 import { queryClient } from '../../lib/queryClient';
 import { formatRupiah } from '../../lib/formatters';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Inspection'>;
 
-const angles = ['Sisi depan', 'Sisi belakang', 'Interior', 'Sisi kanan', 'Sisi kiri', 'Indikator BBM'];
+const BASE_ANGLES = ['Sisi depan', 'Sisi belakang', 'Interior', 'Sisi kanan', 'Sisi kiri'];
 
 export default function InspectionScreen({ navigation, route }: Props) {
   const { user } = useAuth();
+  const { data: order } = useOrder(route.params.id);
+  const { data: vehicle } = useVehicle(order?.vehicleId ?? '');
+  const recordEvReturn = useRecordEvReturnSettlement();
+  const isEv = vehicle?.powertrain === 'ev';
+
+  const angles = useMemo(
+    () => [...BASE_ANGLES, isEv ? 'Indikator Baterai EV' : 'Indikator BBM'],
+    [isEv]
+  );
+
   const [step, setStep] = useState(1);
   const [approved, setApproved] = useState(false);
   const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [endSocInput, setEndSocInput] = useState('');
+  const [portableChargerPresent, setPortableChargerPresent] = useState(true);
   const [aiFindings, setAiFindings] = useState<InspectionFinding[]>([]);
   const [aiAvailable, setAiAvailable] = useState(false);
   const [damageFee, setDamageFee] = useState(0);
   const [uploading, setUploading] = useState(false);
+
+  const parsedEndSoc = parseInt(endSocInput.replace(/[^0-9]/g, ''), 10);
+  const validEndSoc =
+    Number.isFinite(parsedEndSoc) && parsedEndSoc >= 0 && parsedEndSoc <= 100
+      ? parsedEndSoc
+      : null;
+
+  const evRechargeCalc = useMemo(() => {
+    if (!isEv || validEndSoc == null) return { missingPercent: 0, missingKwh: 0, fee: 0 };
+    return calculateEvRechargeFee({
+      endSocPercent: validEndSoc,
+      requiredReturnSocPercent: order?.requiredReturnSocPercent ?? vehicle?.minReturnSocPercent ?? 30,
+      batteryCapacityKwh: vehicle?.batteryCapacityKwh,
+      rechargeFeePerKwh: vehicle?.rechargeFeePerKwh,
+    });
+  }, [isEv, order?.requiredReturnSocPercent, validEndSoc, vehicle?.batteryCapacityKwh, vehicle?.minReturnSocPercent, vehicle?.rechargeFeePerKwh]);
 
   const photoFindings: InspectionFinding[] = angles.map((angle) => ({
     label: angle,
@@ -53,6 +85,10 @@ export default function InspectionScreen({ navigation, route }: Props) {
     if (step === 1) {
       if (Object.keys(photos).length === 0) {
         Alert.alert('Foto belum diambil', 'Ambil minimal 1 foto kondisi kendaraan langsung dari kamera terlebih dahulu.');
+        return;
+      }
+      if (isEv && validEndSoc == null) {
+        Alert.alert('Isi Sisa Baterai EV', 'Masukkan persentase baterai saat pengembalian (0–100%).');
         return;
       }
       setUploading(true);
@@ -101,7 +137,20 @@ export default function InspectionScreen({ navigation, route }: Props) {
           findings: aiAvailable && aiFindings.length > 0 ? aiFindings : photoFindings,
           damageFee,
           approved,
+          measuredSocPercent: isEv ? validEndSoc : undefined,
+          portableChargerPresent: isEv ? portableChargerPresent : undefined,
         });
+        if (isEv && validEndSoc != null) {
+          try {
+            await recordEvReturn.mutateAsync({
+              orderId: route.params.id,
+              endSocPercent: validEndSoc,
+              portableChargerPresent,
+            });
+          } catch {
+            // Tetap simpan inspeksi jika fungsi settlement belum dimigrasi.
+          }
+        }
         await queryClient.invalidateQueries({ queryKey: ['orders'] });
         await queryClient.invalidateQueries({ queryKey: ['order', route.params.id] });
       } else {
@@ -132,7 +181,41 @@ export default function InspectionScreen({ navigation, route }: Props) {
             Lampirkan foto kondisi kendaraan. Mitra akan memeriksa kesesuaian unit sebelum
             menyelesaikan pesanan.
           </Text>
-          <Text style={styles.progress}>{Object.keys(photos).length}/6 foto terisi (5 kendaraan + 1 indikator BBM)</Text>
+          <Text style={styles.progress}>
+            {Object.keys(photos).length}/6 foto terisi (5 kendaraan + 1 {isEv ? 'indikator baterai EV' : 'indikator BBM'})
+          </Text>
+          {isEv ? (
+            <Card style={styles.findings}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <BatteryCharging size={16} color={colors.success} />
+                <Text style={{ ...typography.bodySm, fontWeight: '700', color: colors.primary }}>
+                  Pencatatan Baterai & Charger EV
+                </Text>
+              </View>
+              <TextField
+                label={`Sisa Baterai Saat Kembali (%) — Min. ${
+                  order?.requiredReturnSocPercent ?? vehicle?.minReturnSocPercent ?? 30
+                }%`}
+                placeholder="Contoh: 45"
+                keyboardType="number-pad"
+                value={endSocInput}
+                onChangeText={setEndSocInput}
+              />
+              {vehicle?.hasPortableCharger ? (
+                <Pressable
+                  style={styles.agree}
+                  onPress={() => setPortableChargerPresent((prev) => !prev)}
+                >
+                  <View style={[styles.checkbox, portableChargerPresent && styles.checkboxActive]}>
+                    {portableChargerPresent ? <CheckCircle2 size={14} color={colors.text.white} /> : null}
+                  </View>
+                  <Text style={styles.agreeText}>
+                    Kabel portable charger bawaan unit lengkap & dalam kondisi baik.
+                  </Text>
+                </Pressable>
+              ) : null}
+            </Card>
+          ) : null}
           <View style={styles.photos}>
             {angles.map((angle) => {
               const uri = photos[angle];
@@ -211,6 +294,17 @@ export default function InspectionScreen({ navigation, route }: Props) {
                   : 'Rp 0 (Tidak ada denda)'
                 : 'Ditentukan mitra'}
             </Text>
+            {isEv && validEndSoc != null ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}>
+                <Zap size={14} color={colors.text.white} />
+                <Text style={{ ...typography.caption, color: 'rgba(255,255,255,0.9)' }}>
+                  Baterai kembali {validEndSoc}% •{' '}
+                  {evRechargeCalc.fee > 0
+                    ? `Estimasi biaya isi ulang ${formatRupiah(evRechargeCalc.fee)} (${evRechargeCalc.missingKwh} kWh)`
+                    : 'Bebas biaya pengisian ulang'}
+                </Text>
+              </View>
+            ) : null}
           </Card>
           <Pressable style={styles.agree} onPress={() => setApproved((v) => !v)}>
             <View style={[styles.checkbox, approved && styles.checkboxActive]}>

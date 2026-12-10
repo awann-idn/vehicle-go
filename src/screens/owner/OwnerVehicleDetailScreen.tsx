@@ -1,19 +1,37 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Car, Fuel, Gauge, RotateCw, Settings2, Users } from 'lucide-react-native';
+import {
+  BatteryCharging,
+  Briefcase,
+  Car,
+  Fuel,
+  Gauge,
+  PlugZap,
+  RotateCw,
+  Settings2,
+  Users,
+  Zap,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { Card } from '../../components/Card';
+import { TextField } from '../../components/TextField';
 import { StatusBadge } from '../../components/StatusBadge';
 import { sort360Photos, Vehicle360Viewer } from '../../components/Vehicle360Viewer';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { formatRupiah } from '../../lib/formatters';
-import { useVehicle, useVehiclePhotos, useUpdateVehicleStatus } from '../../hooks/useVehicles';
+import { formatChargingConnectors } from '../../lib/ev';
+import {
+  useUpdateVehicleBatteryStatus,
+  useUpdateVehicleStatus,
+  useVehicle,
+  useVehiclePhotos,
+} from '../../hooks/useVehicles';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OwnerVehicleDetail'>;
 
@@ -21,8 +39,11 @@ export default function OwnerVehicleDetailScreen({ navigation, route }: Props) {
   const { data: vehicle, isLoading } = useVehicle(route.params.id);
   const { data: photos = [] } = useVehiclePhotos(route.params.id);
   const updateStatusMutation = useUpdateVehicleStatus();
+  const updateBatteryMutation = useUpdateVehicleBatteryStatus();
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [viewer360Open, setViewer360Open] = useState(false);
+  const [socInput, setSocInput] = useState('');
+  const [rangeInput, setRangeInput] = useState('');
 
   const validPhotos = useMemo(() => sort360Photos(photos), [photos]);
   const currentPhoto = validPhotos[activePhotoIndex] ?? validPhotos[0];
@@ -36,14 +57,7 @@ export default function OwnerVehicleDetailScreen({ navigation, route }: Props) {
     );
   }
 
-  const handleToggleStatus = () => {
-    const nextStatus =
-      vehicle.status === 'Tersedia'
-        ? 'maintenance'
-        : vehicle.status === 'Maintenance'
-          ? 'tersedia'
-          : 'tersedia';
-
+  const handleSetStatus = (nextStatus: 'tersedia' | 'charging' | 'maintenance') => {
     updateStatusMutation.mutate(
       { id: vehicle.id, status: nextStatus },
       {
@@ -53,6 +67,53 @@ export default function OwnerVehicleDetailScreen({ navigation, route }: Props) {
         onError: (err) => {
           Alert.alert('Error', err.message);
         },
+      }
+    );
+  };
+
+  const handleToggleStatus = () => {
+    const nextStatus =
+      vehicle.status === 'Tersedia'
+        ? 'maintenance'
+        : 'tersedia';
+    handleSetStatus(nextStatus);
+  };
+
+  const handleSaveBattery = () => {
+    const parsedSoc = parseInt(
+      (socInput || String(vehicle.batterySocPercent ?? '')).replace(/[^0-9]/g, ''),
+      10
+    );
+    const parsedRange = parseInt(
+      (rangeInput || String(vehicle.estimatedRangeKm ?? '')).replace(/[^0-9]/g, ''),
+      10
+    );
+    if (!Number.isFinite(parsedSoc) || parsedSoc < 0 || parsedSoc > 100) {
+      Alert.alert('Perhatian', 'Sisa baterai (%) harus antara 0–100.');
+      return;
+    }
+    if (!Number.isFinite(parsedRange) || parsedRange < 0) {
+      Alert.alert('Perhatian', 'Estimasi jarak tempuh (km) harus valid.');
+      return;
+    }
+
+    updateBatteryMutation.mutate(
+      {
+        id: vehicle.id,
+        battery_soc_percent: parsedSoc,
+        estimated_range_km: parsedRange,
+        status: vehicle.status === 'Charging' && parsedSoc >= 80 ? 'tersedia' : undefined,
+      },
+      {
+        onSuccess: () => {
+          Alert.alert(
+            'Baterai diperbarui',
+            vehicle.status === 'Charging' && parsedSoc >= 80
+              ? 'SoC baterai >= 80%, status unit otomatis kembali Tersedia.'
+              : 'Data baterai dan estimasi jarak berhasil disimpan.'
+          );
+        },
+        onError: (err) => Alert.alert('Error', err.message),
       }
     );
   };
@@ -112,16 +173,88 @@ export default function OwnerVehicleDetailScreen({ navigation, route }: Props) {
         </View>
         <StatusBadge
           label={vehicle.status}
-          tone={vehicle.status === 'Tersedia' ? 'success' : vehicle.status === 'Disewa' ? 'warning' : 'danger'}
+          tone={
+            vehicle.status === 'Tersedia'
+              ? 'success'
+              : vehicle.status === 'Disewa' || vehicle.status === 'Charging'
+                ? 'warning'
+                : 'danger'
+          }
         />
       </View>
 
       <Card style={styles.specs}>
         <Spec icon={Settings2} label="Transmisi" value={vehicle.transmission} />
         <Spec icon={Users} label="Kapasitas" value={`${vehicle.seats} kursi`} />
-        <Spec icon={Fuel} label="Bahan Bakar" value="Bensin" />
+        <Spec
+          icon={vehicle.powertrain === 'ev' ? Zap : Fuel}
+          label={vehicle.powertrain === 'ev' ? 'Penggerak' : 'Bahan Bakar'}
+          value={vehicle.powertrain === 'ev' ? 'Listrik (EV)' : 'Bensin'}
+        />
         <Spec icon={Gauge} label="Tahun" value={`${vehicle.year}`} />
+        {vehicle.powertrain === 'ev' ? (
+          <>
+            <Spec
+              icon={BatteryCharging}
+              label="Baterai & Range"
+              value={`${vehicle.batterySocPercent ?? '-'}% • ${vehicle.estimatedRangeKm ?? '-'} km`}
+            />
+            <Spec
+              icon={PlugZap}
+              label="Konektor"
+              value={formatChargingConnectors(vehicle.chargingConnectors)}
+            />
+            <Spec
+              icon={Briefcase}
+              label="Bagasi"
+              value={
+                vehicle.luggageCapacityLiters != null
+                  ? `${vehicle.luggageCapacityLiters} L${vehicle.luggageBags ? ` (${vehicle.luggageBags} koper)` : ''}`
+                  : '-'
+              }
+            />
+            <Spec
+              icon={Zap}
+              label="Portable Charger"
+              value={vehicle.hasPortableCharger ? 'Tersedia' : 'Tidak ada'}
+            />
+          </>
+        ) : null}
       </Card>
+
+      {vehicle.powertrain === 'ev' ? (
+        <Card style={{ marginTop: spacing.base, gap: spacing.sm, backgroundColor: colors.surface }}>
+          <Text style={{ ...typography.bodySm, fontWeight: '700', color: colors.primary }}>
+            Update Baterai & Status Charging
+          </Text>
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <View style={{ flex: 1 }}>
+              <TextField
+                label="Baterai (%)"
+                placeholder={String(vehicle.batterySocPercent ?? 85)}
+                keyboardType="number-pad"
+                value={socInput}
+                onChangeText={setSocInput}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <TextField
+                label="Range (km)"
+                placeholder={String(vehicle.estimatedRangeKm ?? 350)}
+                keyboardType="number-pad"
+                value={rangeInput}
+                onChangeText={setRangeInput}
+              />
+            </View>
+          </View>
+          <PrimaryButton
+            label="Simpan Update Baterai"
+            variant="secondary"
+            onPress={handleSaveBattery}
+            loading={updateBatteryMutation.isPending}
+          />
+        </Card>
+      ) : null}
 
       <View style={styles.priceCard}>
         <Text style={styles.priceLabel}>HARGA SEWA</Text>
@@ -129,6 +262,14 @@ export default function OwnerVehicleDetailScreen({ navigation, route }: Props) {
       </View>
 
       <View style={styles.actions}>
+        {vehicle.powertrain === 'ev' && vehicle.status !== 'Disewa' ? (
+          <PrimaryButton
+            label={vehicle.status === 'Charging' ? 'Selesai Charging (Set Tersedia)' : 'Set Sedang Charging'}
+            variant="secondary"
+            onPress={() => handleSetStatus(vehicle.status === 'Charging' ? 'tersedia' : 'charging')}
+            loading={updateStatusMutation.isPending}
+          />
+        ) : null}
         <PrimaryButton
           label={vehicle.status === 'Tersedia' ? 'Set Maintenance' : 'Set Tersedia'}
           variant="secondary"
