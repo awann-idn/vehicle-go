@@ -6,6 +6,7 @@ import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { formatRupiah } from '../lib/formatters';
+import { getDemoVehicleMedia } from '../lib/demoVehicleMedia';
 
 type Props = {
   vehicle: Vehicle;
@@ -17,6 +18,7 @@ export function VehicleShowcaseCard({ vehicle, onPress, onBookPress }: Props) {
   const isAvailable = vehicle.status === 'Tersedia';
   const isCharging = vehicle.status === 'Charging';
   const isEv = vehicle.powertrain === 'ev';
+  const demoMedia = getDemoVehicleMedia(vehicle.plate);
   const statusDotColor = isAvailable
     ? colors.success
     : isCharging
@@ -33,7 +35,7 @@ export function VehicleShowcaseCard({ vehicle, onPress, onBookPress }: Props) {
           source={
             vehicle.photoUrl
               ? { uri: vehicle.photoUrl }
-              : require('../../assets/figma/car_default_mpv.jpg')
+              : demoMedia?.cover ?? require('../../assets/figma/car_default_mpv.jpg')
           }
           style={styles.image}
           resizeMode="cover"
@@ -59,10 +61,10 @@ export function VehicleShowcaseCard({ vehicle, onPress, onBookPress }: Props) {
                 <Text style={styles.badge360Text}>EV</Text>
               </View>
             ) : null}
-            {vehicle.has360Photos ? (
+            {vehicle.has360Photos || (demoMedia?.photos?.length ?? 0) >= 4 ? (
               <View style={styles.badge360}>
                 <RotateCw size={11} color={colors.text.white} />
-                <Text style={styles.badge360Text}>360°</Text>
+                <Text style={styles.badge360Text}>FOTO</Text>
               </View>
             ) : null}
           </View>

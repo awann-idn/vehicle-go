@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   GestureResponderEvent,
   Image,
+  ImageSourcePropType,
   Modal,
   Pressable,
   ScrollView,
@@ -18,13 +19,16 @@ export type VehiclePhotoItem = {
   id: string;
   angle: string;
   url: string | null;
+  source?: ImageSourcePropType;
 };
 
 const ANGLE_ORDER = ['Sisi depan', 'Sisi kanan', 'Sisi belakang', 'Sisi kiri', 'Interior'];
 
-export function sort360Photos<T extends { angle: string; url: string | null }>(photos: T[]): T[] {
+export function sort360Photos<T extends { angle: string; url: string | null; source?: ImageSourcePropType }>(
+  photos: T[]
+): T[] {
   return [...photos]
-    .filter((p) => !!p.url)
+    .filter((p) => !!p.url || !!p.source)
     .sort((a, b) => {
       const ia = ANGLE_ORDER.indexOf(a.angle);
       const ib = ANGLE_ORDER.indexOf(b.angle);
@@ -85,7 +89,7 @@ export function Vehicle360Viewer({ visible, photos, initialIndex = 0, onClose }:
           <View style={styles.titleWrap}>
             <View style={styles.badge360}>
               <RotateCw size={12} color={colors.text.white} />
-              <Text style={styles.badge360Text}>360°</Text>
+              <Text style={styles.badge360Text}>GALERI</Text>
             </View>
             <Text style={styles.titleText} numberOfLines={1}>
               {current?.angle || 'Semua Sudut'} ({ordered.length ? activeIndex + 1 : 0}/{ordered.length})
@@ -104,14 +108,14 @@ export function Vehicle360Viewer({ visible, photos, initialIndex = 0, onClose }:
           onResponderMove={handleResponderMove}
           onResponderRelease={() => setDragStart(null)}
         >
-          {current?.url ? (
+          {current ? (
             <Image
-              source={{ uri: current.url }}
+              source={current.source ?? { uri: current.url ?? undefined }}
               style={styles.stageImage}
               resizeMode="contain"
             />
           ) : (
-            <Text style={styles.emptyText}>Belum ada foto 360° untuk kendaraan ini.</Text>
+            <Text style={styles.emptyText}>Belum ada foto untuk kendaraan ini.</Text>
           )}
 
           {ordered.length > 1 ? (

@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { createDebouncer } from '../lib/debounce';
+import { getDemoVehicleMedia } from '../lib/demoVehicleMedia';
+import { sort360Photos, VehiclePhotoItem } from '../components/Vehicle360Viewer';
 import {
   fetchVehicles,
   fetchVehicleById,
@@ -117,4 +119,19 @@ export function useVehiclePhotos(vehicleId: string) {
     queryFn: () => fetchVehiclePhotos(vehicleId),
     enabled: !!vehicleId,
   });
+}
+
+export function useVehicleGallery(vehicleId?: string, plate?: string | null) {
+  const { data: photos = [] } = useVehiclePhotos(vehicleId ?? '');
+  return useMemo<VehiclePhotoItem[]>(() => {
+    const remote = sort360Photos(photos);
+    if (remote.length > 0) return remote;
+    const media = getDemoVehicleMedia(plate);
+    return (media?.photos ?? []).map((photo, index) => ({
+      id: `demo-${plate}-${index}`,
+      angle: photo.angle,
+      url: null,
+      source: photo.source,
+    }));
+  }, [photos, plate]);
 }

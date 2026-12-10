@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   ActivityIndicator,
@@ -12,6 +12,7 @@ import {
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   BatteryCharging,
+  Box,
   Briefcase,
   Clock,
   ExternalLink,
@@ -29,7 +30,8 @@ import { Screen } from '../../components/Screen';
 import { AppHeader } from '../../components/AppHeader';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { Card } from '../../components/Card';
-import { sort360Photos, Vehicle360Viewer } from '../../components/Vehicle360Viewer';
+import { Vehicle360Viewer } from '../../components/Vehicle360Viewer';
+import { Vehicle3DViewer } from '../../components/Vehicle3DViewer';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
@@ -39,20 +41,22 @@ import {
   formatChargingConnectors,
   openPlnMobileOrSpkluGuide,
 } from '../../lib/ev';
-import { useVehicle, useVehiclePhotos } from '../../hooks/useVehicles';
+import { getDemoVehicleMedia } from '../../lib/demoVehicleMedia';
+import { useVehicle, useVehicleGallery } from '../../hooks/useVehicles';
 import { useReviews } from '../../hooks/useReviews';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'VehicleDetail'>;
 
 export default function VehicleDetailScreen({ navigation, route }: Props) {
   const { data: vehicle, isLoading } = useVehicle(route.params.id);
-  const { data: photos = [] } = useVehiclePhotos(route.params.id);
   const { data: reviews = [] } = useReviews('vehicle', route.params.id);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [viewer360Open, setViewer360Open] = useState(false);
+  const [viewer3DOpen, setViewer3DOpen] = useState(false);
 
-  const validPhotos = useMemo(() => sort360Photos(photos), [photos]);
+  const validPhotos = useVehicleGallery(vehicle?.id, vehicle?.plate);
   const currentPhoto = validPhotos[activePhotoIndex] ?? validPhotos[0];
+  const demoCover = getDemoVehicleMedia(vehicle?.plate)?.cover;
 
   if (isLoading || !vehicle) {
     return (
@@ -68,10 +72,18 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
       <AppHeader title="Detail Kendaraan" onBack={() => navigation.goBack()} />
 
       <View style={[styles.hero, { backgroundColor: vehicle.tint }]}>
-        {currentPhoto?.url ? (
-          <Image source={{ uri: currentPhoto.url }} style={styles.heroImage} resizeMode="cover" />
+        {currentPhoto ? (
+          <Image
+            source={currentPhoto.source ?? { uri: currentPhoto.url ?? undefined }}
+            style={styles.heroImage}
+            resizeMode="cover"
+          />
         ) : (
-          <Image source={require('../../../assets/figma/car_default_mpv.jpg')} style={styles.heroImage} resizeMode="cover" />
+          <Image
+            source={demoCover ?? require('../../../assets/figma/car_default_mpv.jpg')}
+            style={styles.heroImage}
+            resizeMode="cover"
+          />
         )}
         <View style={styles.heroBadge}>
           <ShieldCheck size={14} color={colors.text.white} />
@@ -83,6 +95,24 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
                 : vehicle.status}
           </Text>
         </View>
+        <Pressable
+          style={{
+            position: 'absolute',
+            bottom: 12,
+            left: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            backgroundColor: 'rgba(26, 33, 56, 0.9)',
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            borderRadius: 999,
+          }}
+          onPress={() => setViewer3DOpen(true)}
+        >
+          <Box size={13} color={colors.text.white} />
+          <Text style={styles.heroBadgeText}>3D</Text>
+        </Pressable>
         {validPhotos.length > 0 ? (
           <Pressable
             style={{
@@ -100,9 +130,7 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
             onPress={() => setViewer360Open(true)}
           >
             <RotateCw size={13} color={colors.text.white} />
-            <Text style={styles.heroBadgeText}>
-              {validPhotos.length >= 5 ? '360° VIEW' : `LIHAT GALERI (${validPhotos.length})`}
-            </Text>
+            <Text style={styles.heroBadgeText}>{`GALERI (${validPhotos.length})`}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -126,7 +154,7 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
                 borderColor: idx === activePhotoIndex ? colors.primary : colors.border,
               }}
             >
-              <Image source={{ uri: photo.url ?? undefined }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              <Image source={photo.source ?? { uri: photo.url ?? undefined }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
             </Pressable>
           ))}
         </ScrollView>
@@ -137,6 +165,14 @@ export default function VehicleDetailScreen({ navigation, route }: Props) {
         photos={validPhotos}
         initialIndex={activePhotoIndex}
         onClose={() => setViewer360Open(false)}
+      />
+
+      <Vehicle3DViewer
+        visible={viewer3DOpen}
+        label={vehicle.name}
+        plate={vehicle.plate}
+        name={vehicle.name}
+        onClose={() => setViewer3DOpen(false)}
       />
 
       <View style={styles.titleRow}>
